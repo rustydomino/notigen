@@ -1,0 +1,12 @@
+# macOS
+.DS_Store
+
+# Swift Package Manager / Xcode build products
+.build/
+DerivedData/
+build/
+*.xcuserstate
+xcuserdata/
+
+# Local diagnostics
+*.log
