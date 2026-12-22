@@ -51,6 +51,9 @@ public struct WorkerResponse: Codable, Sendable {
     public var authorizationStatus: String
     public var requestIdentifier: String?
     public var apiAccepted: Bool?
+    public var apiSubmittedAtUTC: String?
+    public var apiSubmittedMonotonicNanoseconds: UInt64?
+    public var requestCallbackDurationMilliseconds: Int64?
     public var failureExitCode: Int32?
 
     public init(
@@ -63,6 +66,9 @@ public struct WorkerResponse: Codable, Sendable {
         authorizationStatus: String,
         requestIdentifier: String? = nil,
         apiAccepted: Bool? = nil,
+        apiSubmittedAtUTC: String? = nil,
+        apiSubmittedMonotonicNanoseconds: UInt64? = nil,
+        requestCallbackDurationMilliseconds: Int64? = nil,
         failureExitCode: Int32? = nil
     ) {
         self.success = success
@@ -74,6 +80,9 @@ public struct WorkerResponse: Codable, Sendable {
         self.authorizationStatus = authorizationStatus
         self.requestIdentifier = requestIdentifier
         self.apiAccepted = apiAccepted
+        self.apiSubmittedAtUTC = apiSubmittedAtUTC
+        self.apiSubmittedMonotonicNanoseconds = apiSubmittedMonotonicNanoseconds
+        self.requestCallbackDurationMilliseconds = requestCallbackDurationMilliseconds
         self.failureExitCode = failureExitCode
     }
 }
@@ -93,5 +102,6 @@ public enum ExitCode {
     public static let invalidUsage: Int32 = 2
     public static let permissionDenied: Int32 = 3
     public static let unavailable: Int32 = 4
+    public static let partialBatch: Int32 = 5
     public static let internalError: Int32 = 6
 }

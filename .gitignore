@@ -10,3 +10,6 @@ xcuserdata/
 
 # Local diagnostics
 *.log
+
+# Local NotiGen batch manifests
+notigen-run-*.json

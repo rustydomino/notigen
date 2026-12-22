@@ -66,9 +66,26 @@ toggle now provides the missing evidence: the expected sender identity appears,
 and banners are reproducible when enabled. The request title includes a short
 unique ID that can be compared with the full ID printed by the probe.
 
-## Open M0 decisions
+## M1/M2 implementation decisions and findings
 
-The app-bundle worker is a viable local probe shape and visible delivery is
-confirmed after enabling the sender in System Settings. The authorization API
-error and stable signing behavior remain open. Packaging and release signing
-still need a decision before structural work.
+- The M1 worker is a real `.app` bundle with bundle ID
+  `dev.notigen.sender.default`. The CLI exchanges JSON request/result files with
+  it through `open -n -W`; each invocation returns explicit API status.
+- M2 reuses that worker once per notification. The batch manifest records API
+  submission timestamps, monotonic run offsets, callback duration, request/thread
+  IDs, item results, counts, and interruption/partial status.
+- This simple worker lifecycle adds measurable launch overhead. On the operator's
+  M2 runs after interval pacing was corrected, median API submission gaps were
+  273 ms for requested 100 ms with 20 items, 175 ms for 0 ms with 20 items,
+  252 ms for 100 ms with 50 items, and 134 ms for 0 ms with 50 items. Use the
+  manifest's actual timings when comparing workloads; a future worker protocol
+  may reduce this startup floor if tighter pacing is required.
+- The operator confirmed that setting the sender to Desktop + Persistent and
+  grouping Off produces individual desktop notifications. Default transient
+  notifications remain available in Notification Center after disappearing.
+- Ad hoc signing works after the sender is enabled in System Settings, but
+  authorization requests returned a denial instead of a prompt on this Mac, and
+  the machine has no valid code-signing identity. Stable permissions across
+  rebuilds and release signing remain open packaging concerns.
+
+The detailed M1 and M2 operator record is in `Tools/notigen/MANUAL_TESTING.md`.

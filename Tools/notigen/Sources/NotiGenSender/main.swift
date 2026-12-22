@@ -104,8 +104,13 @@ final class SenderDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable
         content.threadIdentifier = payload.threadIdentifier
         if payload.sound == "default" { content.sound = .default }
         let request = UNNotificationRequest(identifier: payload.identifier, content: content, trigger: nil)
+        let timestampFormatter = ISO8601DateFormatter()
+        timestampFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let submittedAtUTC = timestampFormatter.string(from: Date())
+        let submittedAtMonotonic = DispatchTime.now().uptimeNanoseconds
         UNUserNotificationCenter.current().add(request) { error in
-            DispatchQueue.main.async {
+            let callbackDuration = Int64((DispatchTime.now().uptimeNanoseconds &- submittedAtMonotonic) / 1_000_000)
+            Task { @MainActor in
                 if let error {
                     let isPermissionError = (error as NSError).domain == UNErrorDomain
                         && (error as NSError).code == 1
@@ -114,13 +119,19 @@ final class SenderDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable
                                 authorizationStatus: self.statusName(status),
                                 requestIdentifier: payload.identifier,
                                 apiAccepted: false,
+                                apiSubmittedAtUTC: submittedAtUTC,
+                                apiSubmittedMonotonicNanoseconds: submittedAtMonotonic,
+                                requestCallbackDurationMilliseconds: callbackDuration,
                                 failureExitCode: isPermissionError ? ExitCode.permissionDenied : ExitCode.internalError)
                 } else {
                     self.finish(success: true,
                                 message: "Notification request accepted by macOS; visible presentation is not guaranteed.",
                                 authorizationStatus: self.statusName(status),
                                 requestIdentifier: payload.identifier,
-                                apiAccepted: true)
+                                apiAccepted: true,
+                                apiSubmittedAtUTC: submittedAtUTC,
+                                apiSubmittedMonotonicNanoseconds: submittedAtMonotonic,
+                                requestCallbackDurationMilliseconds: callbackDuration)
                 }
             }
         }
@@ -154,6 +165,9 @@ final class SenderDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable
         authorizationStatus: String,
         requestIdentifier: String? = nil,
         apiAccepted: Bool? = nil,
+        apiSubmittedAtUTC: String? = nil,
+        apiSubmittedMonotonicNanoseconds: UInt64? = nil,
+        requestCallbackDurationMilliseconds: Int64? = nil,
         failureExitCode: Int32? = nil
     ) {
         let response = WorkerResponse(
@@ -166,6 +180,9 @@ final class SenderDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable
             authorizationStatus: authorizationStatus,
             requestIdentifier: requestIdentifier,
             apiAccepted: apiAccepted,
+            apiSubmittedAtUTC: apiSubmittedAtUTC,
+            apiSubmittedMonotonicNanoseconds: apiSubmittedMonotonicNanoseconds,
+            requestCallbackDurationMilliseconds: requestCallbackDurationMilliseconds,
             failureExitCode: failureExitCode
         )
         do {
