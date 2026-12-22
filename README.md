@@ -6,9 +6,8 @@ macOS, using Swift and Apple frameworks.
 
 The implementation requirements, command contract, milestone sequence, and
 manual acceptance gates are in [NOTIGEN_SPEC.md](NOTIGEN_SPEC.md). Development
-instructions are in [AGENTS.md](AGENTS.md). This repository is at setup and
-Milestone 0; build and usage commands will be added when the implementation
-approach is selected.
+instructions are in [AGENTS.md](AGENTS.md). M1 build, command, and manual
+checkpoint instructions are in [Tools/notigen/MANUAL_TESTING.md](Tools/notigen/MANUAL_TESTING.md).
 
 ## License
 
