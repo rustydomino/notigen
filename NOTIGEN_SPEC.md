@@ -105,7 +105,7 @@ These are different controls:
   full delivery/dismissal timing of unrelated apps.
 - Use monotonic time for measured intervals/durations, and wall-clock UTC
   timestamps for cross-tool correlation. Document clock limitations across Macs.
-- Batch default: 10 notifications, 100 ms interval, no sound, synthetic default
+- Batch default: 10 notifications, 100 ms interval, no sound, synthetic fakeapp
   sender; cap a normal run at 100, requiring `--force` above that (hard limit 1000).
   Validate and clearly report limits. Avoid unbounded floods.
 - Do not silently delete non-NotiGen notifications. `clear` acts only on NotiGen
@@ -122,14 +122,14 @@ breaking an old interface, document migration rather than silently dropping it.
 # Inspect sender identity and current permission state
 notigen status
 
-# One arbitrary notification
-notigen send --sender default --title "Test" \
+# One arbitrary notification from a synthetic NotiGen sender
+notigen send --sender fakeapp --title "Test" \
   --subtitle "Subtitle" --body "Arbitrary body" \
   --id example-001 --thread experiment-a
 
 # Reproducible, individually identifiable batch
 notigen batch --count 50 --interval-ms 100 \
-  --sender default --grouping unique --prefix "Dismissal test"
+  --sender fakeapp --grouping unique --prefix "Dismissal test"
 
 # Fast delivery request burst (not a guarantee of simultaneous display)
 notigen batch --count 50 --interval-ms 0 --grouping unique
@@ -140,19 +140,21 @@ notigen send --id replacement-001 --title "Before"
 notigen send --id replacement-001 --title "After"
 
 # Multiple synthetic sources
-notigen batch --count 30 --senders default,mail,chat --grouping unique
+notigen batch --count 30 --senders fakeapp,fakemail,fakechat --grouping unique
 
 # Saved workload and machine-readable status
 notigen run tests/workloads/dismissal-stress.json --output run.json
-notigen list --sender default --json
+notigen list --sender fakeapp --json
 notigen list --run <run-id> --json
 notigen clear --run <run-id>
-notigen clear --sender default --all
+notigen clear --sender fakeapp --all
 ```
 
 **Global CLI behavior**
 
 - Support `--help`, `--version`, and `--json` where output is structured.
+- Use the public sender names `fakeapp`, `fakemail`, and `fakechat` for `SENDER`
+  arguments; keep the underlying bundle identifiers stable.
 - Normal informational output goes to stdout; errors/progress go to stderr;
   `--json` stdout must be parseable without surrounding progress text.
 - Stable, documented exit codes: 0 success; 2 invalid usage; nonzero distinct
@@ -201,7 +203,7 @@ invalid values with actionable errors. Example:
   "name": "dismissal-stress",
   "count": 50,
   "interval_ms": 100,
-  "senders": ["default"],
+  "senders": ["fakeapp"],
   "grouping": "unique",
   "title_template": "Dismissal test {index:03}/{count:03}",
   "subtitle_template": "NotiGen",
@@ -323,7 +325,7 @@ Record any workaround as a manual prerequisite. STOP.
 ### Milestone 3 - Multiple synthetic application identities
 
 **Implement:** Ship at least three persistent, clearly named sender bundles:
-`default`, `mail`, and `chat` (e.g., NotiGen Default/Mail/Chat). Each has its own
+`fakeapp`, `fakemail`, and `fakechat` (e.g., NotiGen Default/Mail/Chat). Each has its own
 bundle identifier and icon where practical. Add `status`, `--senders`, and
 deterministic round-robin routing. Reuse shared worker code. The first `send`
 for a sender requests authorization when needed.
@@ -361,7 +363,7 @@ clear; partial cleanup failure; filesystem and JSON encoding errors.
 - [ ] Execute the same saved scenario twice, producing two distinct run IDs.
 - [ ] `list` can show owned delivered/pending items without changing them.
 - [ ] Clearing the first run leaves the second run's items untouched.
-- [ ] Clearing a `mail` sender run leaves `chat` and real applications untouched.
+- [ ] Clearing a `fakemail` sender run leaves `fakechat` and real applications untouched.
 - [ ] Interrupted/failed scenario yields a usable partial manifest.
 - [ ] An intentionally dismissed notification is correctly absent from subsequent
       delivered-list results; no false promise of complete UI visibility.

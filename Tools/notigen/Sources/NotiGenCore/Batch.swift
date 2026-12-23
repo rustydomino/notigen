@@ -122,14 +122,15 @@ public struct BatchPlan: Codable, Sendable {
                 threadIdentifier = ""
             }
             let selectedSenders = options.senders ?? [options.sender]
-            let sender = try SenderRegistry.definition(for: selectedSenders[(index - 1) % selectedSenders.count])
+            let selectedSender = selectedSenders[(index - 1) % selectedSenders.count]
+            let sender = try SenderRegistry.definition(for: selectedSender)
             let title: String
             let subtitle: String
             let body: String
             if let templates = options.templates {
-                title = try TemplateExpander.expand(templates.title, index: index, count: options.count, runID: runID, sender: sender.key)
-                subtitle = try TemplateExpander.expand(templates.subtitle, index: index, count: options.count, runID: runID, sender: sender.key)
-                body = try TemplateExpander.expand(templates.body, index: index, count: options.count, runID: runID, sender: sender.key)
+                title = try TemplateExpander.expand(templates.title, index: index, count: options.count, runID: runID, sender: selectedSender)
+                subtitle = try TemplateExpander.expand(templates.subtitle, index: index, count: options.count, runID: runID, sender: selectedSender)
+                body = try TemplateExpander.expand(templates.body, index: index, count: options.count, runID: runID, sender: selectedSender)
             } else {
                 title = "\(options.prefix) \(itemIndex)/\(total)"
                 subtitle = options.senders == nil ? "" : sender.displayName
@@ -152,7 +153,7 @@ public struct BatchPlan: Codable, Sendable {
                 threadIdentifier: threadIdentifier,
                 sound: "none"
             )
-            return PlannedBatchItem(sequence: index, title: title, payload: payload, sender: sender.key,
+            return PlannedBatchItem(sequence: index, title: title, payload: payload, sender: selectedSender,
                                     senderBundleIdentifier: sender.bundleIdentifier)
         }
     }

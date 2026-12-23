@@ -10,6 +10,7 @@ printf '%s' "$help_output" | grep -q 'notigen send'
 batch_help=$("$cli" batch --help)
 printf '%s' "$batch_help" | grep -q 'interval-ms'
 printf '%s' "$help_output" | grep -q 'senders'
+printf '%s' "$help_output" | grep -q 'fakeapp, fakemail, or fakechat'
 run_help=$($cli run --help)
 printf '%s' "$run_help" | grep -q 'SCENARIO.json'
 [ "$("$cli" --version)" = "0.1.0" ]
@@ -27,7 +28,7 @@ expect_usage_error() {
 expect_usage_error 2 unknown-command
 expect_usage_error 2 doctor
 expect_usage_error 2 sender list
-expect_usage_error 2 sender authorize --sender default
+expect_usage_error 2 sender authorize --sender fakeapp
 expect_usage_error 2 status extra
 expect_usage_error 2 send --title
 expect_usage_error 2 send --sender unknown --title Test
@@ -39,15 +40,15 @@ expect_usage_error 2 batch --interval-ms -1
 expect_usage_error 2 batch --interval-ms 86400001
 expect_usage_error 2 batch --grouping invalid
 expect_usage_error 2 batch --grouping unique --thread wrong-place
-expect_usage_error 2 batch --senders default,unknown
-expect_usage_error 2 batch --senders mail,mail
-expect_usage_error 2 batch --sender default --senders mail,chat
+expect_usage_error 2 batch --senders fakeapp,unknown
+expect_usage_error 2 batch --senders fakemail,fakemail
+expect_usage_error 2 batch --sender fakeapp --senders fakemail,fakechat
 expect_usage_error 2 run
 expect_usage_error 2 run /no/such/notigen-scenario.json
 expect_usage_error 2 list
-expect_usage_error 2 list --sender default --run run-123
+expect_usage_error 2 list --sender fakeapp --run run-123
 expect_usage_error 2 clear
-expect_usage_error 2 clear --sender mail
+expect_usage_error 2 clear --sender fakemail
 expect_usage_error 2 clear --run 'invalid/run'
 expect_usage_error 2 batch --count 1 --output /no/such/notigen-m2-directory/run.json
 

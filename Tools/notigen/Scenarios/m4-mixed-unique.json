@@ -3,7 +3,7 @@
   "name": "M4 mixed unique",
   "count": 6,
   "interval_ms": 100,
-  "senders": ["default", "mail", "chat"],
+  "senders": ["fakeapp", "fakemail", "fakechat"],
   "grouping": "unique",
   "title_template": "M4 {sender} {index:03}/{count:03}",
   "subtitle_template": "NotiGen {sender}",

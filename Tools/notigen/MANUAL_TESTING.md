@@ -23,6 +23,10 @@ Tools/notigen/build/notigen status
 Tools/notigen/build/notigen status --json
 ```
 
+For sender selections, use `fakeapp`, `fakemail`, or `fakechat`. These names
+refer to NotiGen's synthetic test apps (displayed as NotiGen Default, NotiGen
+Mail, and NotiGen Chat).
+
 `status` is read-only. It reports the authorization state and the values
 UserNotifications exposes for alert permission, alert style, and Notification
 Center delivery. Compare those fields across senders when their System Settings
@@ -31,7 +35,7 @@ appear identical but their presentation differs.
 Send a notification with Unicode and a custom request ID:
 
 ```sh
-Tools/notigen/build/notigen send --sender default \
+Tools/notigen/build/notigen send --sender fakeapp \
   --title "NotiGen M1 test 🌱" --subtitle "Manual checkpoint" \
   --body "Confirm the title, subtitle, body, and sender name." \
   --id m1-manual-001 --thread m1-manual --sound none
@@ -111,15 +115,15 @@ The first count needs `--force`; the second exceeds the hard limit even with
 
 ```sh
 Tools/notigen/build/notigen batch --count 5 --interval-ms 100 \
-  --sender default --grouping unique --prefix "M2 unique"
+  --sender fakeapp --grouping unique --prefix "M2 unique"
 Tools/notigen/build/notigen batch --count 5 --interval-ms 100 \
-  --sender default --grouping shared --thread m2-stack --prefix "M2 shared"
+  --sender fakeapp --grouping shared --thread m2-stack --prefix "M2 shared"
 Tools/notigen/build/notigen batch --count 5 --interval-ms 0 \
-  --sender default --grouping unique --prefix "M2 zero interval"
+  --sender fakeapp --grouping unique --prefix "M2 zero interval"
 Tools/notigen/build/notigen batch --count 20 --interval-ms 100 \
-  --sender default --grouping unique --prefix "M2 repeat 20"
+  --sender fakeapp --grouping unique --prefix "M2 repeat 20"
 Tools/notigen/build/notigen batch --count 20 --interval-ms 0 \
-  --sender default --grouping unique --prefix "M2 zero 20"
+  --sender fakeapp --grouping unique --prefix "M2 zero 20"
 ```
 
 Each run writes `notigen-run-<run-id>.json` in the current directory. Use the
@@ -193,7 +197,7 @@ and NotiGen Chat in System Settings > Notifications as needed. Then run a
 
 ```sh
 Tools/notigen/build/notigen batch --count 12 --interval-ms 100 \
-  --senders default,mail,chat --grouping unique --prefix "M3 mixed"
+  --senders fakeapp,fakemail,fakechat --grouping unique --prefix "M3 mixed"
 ```
 
 Verify each sender name appears in the notification subtitle, each sender's
@@ -209,7 +213,7 @@ notifications, and run:
 
 ```sh
 Tools/notigen/build/notigen batch --count 12 --interval-ms 100 \
-  --senders default,mail,chat --grouping shared \
+  --senders fakeapp,fakemail,fakechat --grouping shared \
   --thread m3-cross-sender-stack --prefix "M3 shared thread"
 ```
 
@@ -264,7 +268,7 @@ The text output gives overall and per-sender counts before listing notifications
 ```sh
 Tools/notigen/build/notigen list --run RUN_ID_ONE
 Tools/notigen/build/notigen list --run RUN_ID_TWO
-Tools/notigen/build/notigen list --sender mail
+Tools/notigen/build/notigen list --sender fakemail
 ```
 
 Clear only the first run and verify the second run remains. Then clear Mail's
@@ -276,8 +280,8 @@ clears all NotiGen Mail items retained by that sender.
 Tools/notigen/build/notigen clear --run RUN_ID_ONE
 Tools/notigen/build/notigen list --run RUN_ID_ONE
 Tools/notigen/build/notigen list --run RUN_ID_TWO
-Tools/notigen/build/notigen clear --sender mail --all
-Tools/notigen/build/notigen list --sender mail
+Tools/notigen/build/notigen clear --sender fakemail --all
+Tools/notigen/build/notigen list --sender fakemail
 ```
 
 For interruption/partial-manifest behavior, run the scenario with a new output

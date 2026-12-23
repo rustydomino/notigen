@@ -76,16 +76,17 @@ private func usage() -> String {
 
     Usage:
       notigen status [--json]
-      notigen send [--sender KEY] [--title TEXT] [--subtitle TEXT] [--body TEXT]
+      notigen send [--sender SENDER] [--title TEXT] [--subtitle TEXT] [--body TEXT]
                    [--id ID] [--thread ID] [--sound none|default] [--json]
-      notigen batch [--count N] [--interval-ms N] [--sender KEY | --senders KEY,KEY,...]
+      notigen batch [--count N] [--interval-ms N] [--sender SENDER | --senders SENDER,SENDER,...]
                     [--grouping unique|shared|none] [--prefix TEXT] [--thread ID]
                     [--output PATH] [--force] [--json]
       notigen templates
+        Write commented sample scenario configurations to SCENARIO.json.templates.
       notigen run SCENARIO.json [--output PATH] [--force] [--json]
-      notigen list (--sender KEY | --run RUN_ID) [--json]
+      notigen list (--sender SENDER | --run RUN_ID) [--json]
       notigen clear --run RUN_ID [--json]
-      notigen clear --sender KEY --all [--json]
+      notigen clear --sender SENDER --all [--json]
       notigen --help
       notigen --version
 
@@ -93,6 +94,8 @@ private func usage() -> String {
     that a banner appeared or that the notification remains in Notification Center.
     For instance, a notification might be accepted but notifications from that app
     may be muted by the user.
+    SENDER is one of fakeapp, fakemail, or fakechat. These are NotiGen test apps,
+    not real desktop, mail, or chat apps.
     Status is read-only. A sender's first send requests notification permission
     if macOS reports that authorization has not yet been determined.
     """
@@ -104,14 +107,14 @@ private let scenarioTemplates = #"""
 // and edit out all comments and the other configurations.
 
 
-// CONFIG 1: Send five notifications from NotiGen Mail, one after another.
+// CONFIG 1: Send five notifications from NotiGen FakeMail, one after another.
 // Each notification gets its own grouping ID.
 {
   "schema_version": 1,
   "name": "Mail separate notifications",
   "count": 5,
   "interval_ms": 500,
-  "senders": ["mail"],
+  "senders": ["fakemail"],
   "grouping": "unique",
   "title_template": "Mail test {index:03}/{count:03}",
   "subtitle_template": "NotiGen {sender}",
@@ -119,14 +122,14 @@ private let scenarioTemplates = #"""
 }
 
 
-// CONFIG 2: Send twelve notifications, rotating through all three NotiGen apps.
+// CONFIG 2: Send twelve notifications, rotating through all three NotiGen test apps.
 // They share a grouping ID so macOS can group related notifications.
 {
   "schema_version": 1,
   "name": "Mixed sender group",
   "count": 12,
   "interval_ms": 500,
-  "senders": ["default", "mail", "chat"],
+  "senders": ["fakeapp", "fakemail", "fakechat"],
   "grouping": "shared",
   "title_template": "Mixed test {index:03}/{count:03}",
   "subtitle_template": "From NotiGen {sender}",
@@ -134,14 +137,14 @@ private let scenarioTemplates = #"""
 }
 
 
-// CONFIG 3: Send three quick notifications from NotiGen Chat.
+// CONFIG 3: Send three quick notifications from NotiGen FakeChat.
 // No grouping ID is set; macOS may still group them by app.
 {
   "schema_version": 1,
   "name": "Quick Chat test",
   "count": 3,
   "interval_ms": 0,
-  "senders": ["chat"],
+  "senders": ["fakechat"],
   "grouping": "none",
   "title_template": "Chat test {index:03}/{count:03}",
   "subtitle_template": "NotiGen {sender}",
@@ -167,11 +170,12 @@ private func writeScenarioTemplates() throws -> Int32 {
 private func batchUsage() -> String {
     """
     Usage:
-      notigen batch [--count N] [--interval-ms N] [--sender KEY | --senders KEY,KEY,...]
+      notigen batch [--count N] [--interval-ms N] [--sender SENDER | --senders SENDER,SENDER,...]
                     [--grouping unique|shared|none] [--prefix TEXT] [--thread ID]
                     [--output PATH] [--force] [--json]
 
-    Defaults: count 10, interval 100 ms, sender default, grouping unique.
+    SENDER is fakeapp, fakemail, or fakechat. Defaults: count 10, interval 100 ms,
+    sender fakeapp, grouping unique.
     Counts above 100 require --force. The hard limit is 1000.
     A manifest is written to notigen-run-<run-id>.json unless --output is set.
     """
@@ -182,8 +186,9 @@ private func scenarioUsage() -> String {
     Usage:
       notigen run SCENARIO.json [--output PATH] [--force] [--json]
 
-    Scenario schema version 1 accepts only the documented fields. The manifest
-    is written to notigen-run-<run-id>.json unless --output is set.
+    Scenario schema version 1 accepts only the documented fields. Its senders
+    must be fakeapp, fakemail, or fakechat. The manifest is written to
+    notigen-run-<run-id>.json unless --output is set.
     """
 }
 
@@ -391,6 +396,7 @@ private func runScenario(_ args: [String], json: Bool) throws -> Int32 {
     do { scenarioData = try Data(contentsOf: URL(fileURLWithPath: path)) }
     catch { throw CLIError(ExitCode.invalidUsage, "could not read scenario at \(path): \(error.localizedDescription)") }
     let scenario = try ScenarioDefinition.parse(scenarioData)
+    for sender in scenario.senders { _ = try cliSenderDefinition(sender) }
     let batchOptions = try scenario.batchOptions(force: forceCount == 1)
     let plan = try BatchPlan(options: batchOptions, scenarioName: scenario.name)
     return try executeBatch(plan: plan, outputPath: options["--output"], json: json)
@@ -415,11 +421,11 @@ private func writeJSON<T: Encodable>(_ value: T) throws {
 private func runList(_ args: [String], json: Bool) throws -> Int32 {
     let options = try parseOptions(args, allowed: ["--sender", "--run"])
     guard (options["--sender"] != nil) != (options["--run"] != nil) else {
-        throw CLIError(ExitCode.invalidUsage, "list requires exactly one of --sender KEY or --run RUN_ID")
+        throw CLIError(ExitCode.invalidUsage, "list requires exactly one of --sender SENDER or --run RUN_ID")
     }
     let runID = try options["--run"].map(validateRunID)
     let definitions: [SenderDefinition]
-    if let key = options["--sender"] { definitions = [try SenderRegistry.definition(for: key)] }
+    if let key = options["--sender"] { definitions = [try cliSenderDefinition(key)] }
     else { definitions = SenderRegistry.all }
     var items: [OwnedNotification] = []
     var failures: [OperationFailure] = []
@@ -428,21 +434,21 @@ private func runList(_ args: [String], json: Bool) throws -> Int32 {
             let response = try callWorker(WorkerRequest(operation: .list), sender: definition.key)
             for record in response.notifications ?? [] {
                 if let runID, !record.identifier.hasPrefix("notigen.\(runID).") { continue }
-                items.append(OwnedNotification(sender: definition.key, senderDisplayName: definition.displayName,
+                items.append(OwnedNotification(sender: SenderRegistry.userFacingKey(for: definition.key), senderDisplayName: definition.displayName,
                                                bundleIdentifier: definition.bundleIdentifier,
                                                identifier: record.identifier, state: record.state, title: record.title,
                                                subtitle: record.subtitle, body: record.body,
                                                threadIdentifier: record.threadIdentifier))
             }
         } catch let error as CLIError {
-            failures.append(OperationFailure(sender: definition.key, error: error.message))
+            failures.append(OperationFailure(sender: SenderRegistry.userFacingKey(for: definition.key), error: error.message))
         } catch {
-            failures.append(OperationFailure(sender: definition.key, error: error.localizedDescription))
+            failures.append(OperationFailure(sender: SenderRegistry.userFacingKey(for: definition.key), error: error.localizedDescription))
         }
     }
     let orderedItems = items.sorted { left, right in
-        let leftSenderOrder = SenderRegistry.all.firstIndex { $0.key == left.sender } ?? Int.max
-        let rightSenderOrder = SenderRegistry.all.firstIndex { $0.key == right.sender } ?? Int.max
+        let leftSenderOrder = SenderRegistry.all.firstIndex { SenderRegistry.userFacingKey(for: $0.key) == left.sender } ?? Int.max
+        let rightSenderOrder = SenderRegistry.all.firstIndex { SenderRegistry.userFacingKey(for: $0.key) == right.sender } ?? Int.max
         if leftSenderOrder != rightSenderOrder { return leftSenderOrder < rightSenderOrder }
         return left.identifier.localizedStandardCompare(right.identifier) == .orderedAscending
     }
@@ -454,7 +460,7 @@ private func runList(_ args: [String], json: Bool) throws -> Int32 {
                                   other: values.count - delivered - pending)
     }
     let senderCounts = Dictionary(uniqueKeysWithValues: definitions.map { definition in
-        (definition.key, counts(groupedItems[definition.key] ?? []))
+        (SenderRegistry.userFacingKey(for: definition.key), counts(groupedItems[SenderRegistry.userFacingKey(for: definition.key)] ?? []))
     })
     let summary = NotificationListSummary(total: orderedItems.count,
                                           delivered: orderedItems.filter { $0.state == "delivered" }.count,
@@ -467,14 +473,14 @@ private func runList(_ args: [String], json: Bool) throws -> Int32 {
     } else {
         print("Notifications: \(summary.total) total (\(summary.delivered) delivered, \(summary.pending) pending, \(summary.other) other)")
         for definition in definitions {
-            let senderSummary = senderCounts[definition.key] ?? counts([])
+            let senderSummary = senderCounts[SenderRegistry.userFacingKey(for: definition.key)] ?? counts([])
             print("  \(definition.displayName): \(senderSummary.total) total (\(senderSummary.delivered) delivered, \(senderSummary.pending) pending, \(senderSummary.other) other)")
         }
         for item in orderedItems {
             let label = [item.title, item.subtitle, item.body].filter { !$0.isEmpty }.joined(separator: " — ")
             print("\(item.senderDisplayName)\t\(item.state)\t\(item.identifier)\t\(label)")
         }
-        for failure in failures { FileHandle.standardError.write(Data("sender \(failure.sender): \(failure.error)\n".utf8)) }
+        for failure in failures { FileHandle.standardError.write(Data("sender \(SenderRegistry.userFacingKey(for: failure.sender)): \(failure.error)\n".utf8)) }
     }
     return failures.isEmpty ? ExitCode.success : ExitCode.partialBatch
 }
@@ -486,18 +492,18 @@ private func runClear(_ args: [String], json: Bool) throws -> Int32 {
     let hasSender = options["--sender"] != nil
     let hasRun = options["--run"] != nil
     guard hasSender != hasRun else {
-        throw CLIError(ExitCode.invalidUsage, "clear requires either --run RUN_ID or --sender KEY --all")
+        throw CLIError(ExitCode.invalidUsage, "clear requires either --run RUN_ID or --sender SENDER --all")
     }
     if hasSender && allFlags != 1 {
         throw CLIError(ExitCode.invalidUsage, "sender-wide cleanup requires the explicit --all flag")
     }
     if hasRun && allFlags != 0 {
-        throw CLIError(ExitCode.invalidUsage, "--all is only valid with --sender KEY")
+        throw CLIError(ExitCode.invalidUsage, "--all is only valid with --sender SENDER")
     }
 
     let runID = try options["--run"].map(validateRunID)
     let scope = runID.map { "run:\($0)" } ?? "sender:\(options["--sender"]!) --all"
-    let definitions = try options["--sender"].map { [try SenderRegistry.definition(for: $0)] } ?? SenderRegistry.all
+    let definitions = try options["--sender"].map { [try cliSenderDefinition($0)] } ?? SenderRegistry.all
     var senderResults: [CleanupSenderResult] = []
     var failures: [OperationFailure] = []
     for definition in definitions {
@@ -509,15 +515,15 @@ private func runClear(_ args: [String], json: Bool) throws -> Int32 {
                 if !identifiers.isEmpty {
                     _ = try callWorker(WorkerRequest(operation: .clear, notificationIdentifiers: identifiers), sender: definition.key)
                 }
-                senderResults.append(CleanupSenderResult(sender: definition.key, requestedRemovalCount: identifiers.count))
+                senderResults.append(CleanupSenderResult(sender: SenderRegistry.userFacingKey(for: definition.key), requestedRemovalCount: identifiers.count))
             } else {
                 _ = try callWorker(WorkerRequest(operation: .clear, clearAll: true), sender: definition.key)
-                senderResults.append(CleanupSenderResult(sender: definition.key, requestedRemovalCount: nil))
+                senderResults.append(CleanupSenderResult(sender: SenderRegistry.userFacingKey(for: definition.key), requestedRemovalCount: nil))
             }
         } catch let error as CLIError {
-            failures.append(OperationFailure(sender: definition.key, error: error.message))
+            failures.append(OperationFailure(sender: SenderRegistry.userFacingKey(for: definition.key), error: error.message))
         } catch {
-            failures.append(OperationFailure(sender: definition.key, error: error.localizedDescription))
+            failures.append(OperationFailure(sender: SenderRegistry.userFacingKey(for: definition.key), error: error.localizedDescription))
         }
     }
     let report = CleanupReport(scope: scope, senders: senderResults, failures: failures)
@@ -559,17 +565,19 @@ private func runBatch(_ args: [String], json: Bool) throws -> Int32 {
     let selectedSenders = try options["--senders"].map { value -> [String] in
         let keys = value.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
         guard keys.allSatisfy({ !$0.isEmpty }) else {
-            throw CLIError(ExitCode.invalidUsage, "--senders must be a comma-separated list of sender keys")
+            throw CLIError(ExitCode.invalidUsage, "--senders must be a comma-separated list of SENDER values")
         }
         return keys
     }
     if options["--sender"] != nil && options["--senders"] != nil {
         throw CLIError(ExitCode.invalidUsage, "use either --sender or --senders, not both")
     }
+    if let sender = options["--sender"] { _ = try cliSenderDefinition(sender) }
+    for sender in selectedSenders ?? [] { _ = try cliSenderDefinition(sender) }
     let batchOptions = BatchOptions(
         count: try integer("--count", default: 10),
         intervalMilliseconds: try integer("--interval-ms", default: 100),
-        sender: options["--sender"] ?? "default",
+        sender: options["--sender"] ?? (selectedSenders == nil ? "fakeapp" : "default"),
         senders: selectedSenders,
         grouping: grouping,
         prefix: options["--prefix"] ?? "Dismissal test",
@@ -611,18 +619,25 @@ private func validatedText(_ value: String?, name: String, maxLength: Int) throw
     return text
 }
 
+private func cliSenderDefinition(_ sender: String) throws -> SenderDefinition {
+    guard ["fakeapp", "fakemail", "fakechat"].contains(sender) else {
+        throw CLIError(ExitCode.invalidUsage, "unknown sender '\(sender)'; choose fakeapp, fakemail, or fakechat")
+    }
+    return try SenderRegistry.definition(for: sender)
+}
+
 private func runStatus(json: Bool) throws -> Int32 {
     var entries: [SenderStatusEntry] = []
     for definition in SenderRegistry.all {
         do {
             let result = try callWorker(WorkerRequest(operation: .status), sender: definition.key)
-            entries.append(SenderStatusEntry(key: definition.key, displayName: result.appName,
+            entries.append(SenderStatusEntry(key: SenderRegistry.userFacingKey(for: definition.key), displayName: result.appName,
                                              bundleIdentifier: result.bundleIdentifier,
                                              authorizationStatus: result.authorizationStatus,
                                              alertSetting: result.alertSetting, alertStyle: result.alertStyle,
                                              notificationCenterSetting: result.notificationCenterSetting, error: nil))
         } catch let error as CLIError {
-            entries.append(SenderStatusEntry(key: definition.key, displayName: definition.displayName,
+            entries.append(SenderStatusEntry(key: SenderRegistry.userFacingKey(for: definition.key), displayName: definition.displayName,
                                              bundleIdentifier: definition.bundleIdentifier,
                                              authorizationStatus: "unavailable", alertSetting: nil,
                                              alertStyle: nil, notificationCenterSetting: nil, error: error.message))
@@ -685,7 +700,7 @@ private func run(_ rawArgs: [String]) -> Int32 {
             let options = try parseOptions(Array(args.dropFirst()), allowed: [
                 "--sender", "--title", "--subtitle", "--body", "--id", "--thread", "--sound"
             ])
-            let sender = try SenderRegistry.definition(for: options["--sender"] ?? "default").key
+            let sender = try cliSenderDefinition(options["--sender"] ?? "fakeapp").key
             let title = try validatedText(options["--title"], name: "title", maxLength: 256)
             let subtitle = try validatedText(options["--subtitle"], name: "subtitle", maxLength: 256)
             let body = try validatedText(options["--body"], name: "body", maxLength: 4096)

@@ -15,6 +15,12 @@ public struct SenderDefinition: Codable, Sendable, Equatable {
 }
 
 public enum SenderRegistry {
+    private static let userFacingToInternalKey = [
+        "fakeapp": "default",
+        "fakemail": "mail",
+        "fakechat": "chat"
+    ]
+
     public static let all: [SenderDefinition] = [
         SenderDefinition(key: "default", displayName: "NotiGen Default", bundleIdentifier: "dev.notigen.sender.default", appBundleName: "NotiGen Default.app"),
         SenderDefinition(key: "mail", displayName: "NotiGen Mail", bundleIdentifier: "dev.notigen.sender.mail", appBundleName: "NotiGen Mail.app"),
@@ -22,9 +28,14 @@ public enum SenderRegistry {
     ]
 
     public static func definition(for key: String) throws -> SenderDefinition {
-        guard let sender = all.first(where: { $0.key == key }) else {
-            throw CLIError(ExitCode.invalidUsage, "unknown sender '\(key)'; available senders: \(all.map(\.key).joined(separator: ", "))")
+        let internalKey = userFacingToInternalKey[key] ?? key
+        guard let sender = all.first(where: { $0.key == internalKey }) else {
+            throw CLIError(ExitCode.invalidUsage, "unknown sender '\(key)'; available senders: fakeapp, fakemail, fakechat")
         }
         return sender
+    }
+
+    public static func userFacingKey(for internalKey: String) -> String {
+        userFacingToInternalKey.first(where: { $0.value == internalKey })?.key ?? internalKey
     }
 }

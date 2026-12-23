@@ -1,8 +1,9 @@
 # NotiGen
 
 NotiGen is a Swift CLI for generating local macOS notifications and repeatable
-notification workloads for manual testing. It uses a bundled, synthetic sender
-app named **NotiGen Default** (`dev.notigen.sender.default`).
+notification workloads for manual testing. Its synthetic sender apps are
+selected with `fakeapp`, `fakemail`, and `fakechat`; they run as NotiGen-branded
+test apps rather than real desktop, mail, or chat apps.
 
 ## Build
 
@@ -25,14 +26,17 @@ Send one notification or a controlled batch:
 ```sh
 Tools/notigen/build/notigen send --title "Test" --body "Hello" --id example-001
 Tools/notigen/build/notigen batch --count 20 --interval-ms 100 \
-  --sender default --grouping unique --prefix "Dismissal test"
+  --sender fakeapp --grouping unique --prefix "Dismissal test"
 Tools/notigen/build/notigen batch --count 12 --interval-ms 100 \
-  --senders default,mail,chat --grouping unique --prefix "Mixed sender test"
+  --senders fakeapp,fakemail,fakechat --grouping unique --prefix "Mixed sender test"
 Tools/notigen/build/notigen templates
 Tools/notigen/build/notigen run Tools/notigen/Scenarios/m4-mixed-unique.json
 Tools/notigen/build/notigen list --run <run-id>
 Tools/notigen/build/notigen clear --run <run-id>
 ```
+
+For `--sender`, use `fakeapp`, `fakemail`, or `fakechat`. These are synthetic
+NotiGen test senders, not real desktop, mail, or chat apps.
 
 Batch runs write a JSON manifest named `notigen-run-<run-id>.json` in the
 current directory. Use `--output PATH` to choose another new path. Counts over
@@ -48,7 +52,7 @@ valid JSON; copy one configuration and remove its comments before using it with
 Each run writes a manifest with its run ID. `list --run` reports retained
 delivered and pending requests belonging to NotiGen senders; it does not change
 them. `clear --run` requests removal of only that run's matching notifications.
-`clear --sender KEY --all` explicitly requests removal of all delivered and
+`clear --sender SENDER --all` explicitly requests removal of all delivered and
 pending requests belonging to that one NotiGen sender. These operations use
 each sender app's UserNotifications access and cannot clear other applications'
 notifications. Removal is an OS request and does not guarantee an already shown
