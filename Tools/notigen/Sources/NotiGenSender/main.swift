@@ -37,15 +37,6 @@ final class SenderDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable
                 switch request.operation {
                 case .status:
                     self.reportStatus(settings.authorizationStatus)
-                case .authorize:
-                    if settings.authorizationStatus == .notDetermined {
-                        self.requestAuthorization(center)
-                    } else if self.isAuthorized(settings.authorizationStatus) {
-                        self.finish(success: true, message: "Notification authorization is enabled.",
-                                    authorizationStatus: self.statusName(settings.authorizationStatus))
-                    } else {
-                        self.requestAuthorization(center)
-                    }
                 case .send:
                     guard let payload = request.payload else {
                         self.finish(success: false, message: "worker request is missing notification content",
@@ -71,23 +62,12 @@ final class SenderDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable
 
     private func requestAuthorization(
         _ center: UNUserNotificationCenter,
-        completion: (@MainActor @Sendable (UNAuthorizationStatus) -> Void)? = nil
+        completion: @escaping @MainActor @Sendable (UNAuthorizationStatus) -> Void
     ) {
-        center.requestAuthorization(options: [.alert, .sound]) { granted, error in
+        center.requestAuthorization(options: [.alert, .sound]) { _, _ in
             center.getNotificationSettings { settings in
                 DispatchQueue.main.async {
-                    if let completion {
-                        completion(settings.authorizationStatus)
-                    } else if granted && self.isAuthorized(settings.authorizationStatus) {
-                        self.finish(success: true, message: "Notification authorization granted.",
-                                    authorizationStatus: self.statusName(settings.authorizationStatus))
-                    } else {
-                        let detail = error.map { ": \($0.localizedDescription)" } ?? ""
-                        self.finish(success: false,
-                                    message: "Notification authorization was not granted\(detail). Enable \(self.displayName) in System Settings > Notifications.",
-                                    authorizationStatus: self.statusName(settings.authorizationStatus),
-                                    failureExitCode: ExitCode.permissionDenied)
-                    }
+                    completion(settings.authorizationStatus)
                 }
             }
         }

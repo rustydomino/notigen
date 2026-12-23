@@ -9,7 +9,7 @@ private struct OutputError: Encodable {
     let error: String
 }
 
-private struct SenderListEntry: Encodable {
+private struct SenderStatusEntry: Encodable {
     let key: String
     let displayName: String
     let bundleIdentifier: String
@@ -72,8 +72,7 @@ private func usage() -> String {
     NotiGen \(version)
 
     Usage:
-      notigen sender list [--json]
-      notigen sender authorize --sender KEY [--json]
+      notigen status [--json]
       notigen send [--sender KEY] [--title TEXT] [--subtitle TEXT] [--body TEXT]
                    [--id ID] [--thread ID] [--sound none|default] [--json]
       notigen batch [--count N] [--interval-ms N] [--sender KEY | --senders KEY,KEY,...]
@@ -88,6 +87,8 @@ private func usage() -> String {
 
     A successful send means macOS accepted the request. It does not guarantee
     that a banner appeared or that the notification remains in Notification Center.
+    Status is read-only. A sender's first send requests notification permission
+    if macOS reports that authorization has not yet been determined.
     """
 }
 
@@ -538,6 +539,31 @@ private func validatedText(_ value: String?, name: String, maxLength: Int) throw
     return text
 }
 
+private func runStatus(json: Bool) throws -> Int32 {
+    var entries: [SenderStatusEntry] = []
+    for definition in SenderRegistry.all {
+        do {
+            let result = try callWorker(WorkerRequest(operation: .status), sender: definition.key)
+            entries.append(SenderStatusEntry(key: definition.key, displayName: result.appName,
+                                             bundleIdentifier: result.bundleIdentifier,
+                                             authorizationStatus: result.authorizationStatus, error: nil))
+        } catch let error as CLIError {
+            entries.append(SenderStatusEntry(key: definition.key, displayName: definition.displayName,
+                                             bundleIdentifier: definition.bundleIdentifier,
+                                             authorizationStatus: "unavailable", error: error.message))
+        }
+    }
+    if json {
+        try writeJSON(entries)
+    } else {
+        for entry in entries {
+            print("\(entry.key)\t\(entry.displayName)\t\(entry.bundleIdentifier)\t\(entry.authorizationStatus)")
+            if let error = entry.error { FileHandle.standardError.write(Data("sender \(entry.key): \(error)\n".utf8)) }
+        }
+    }
+    return ExitCode.success
+}
+
 private func run(_ rawArgs: [String]) -> Int32 {
     var args = rawArgs
     let json = args.contains("--json")
@@ -568,38 +594,12 @@ private func run(_ rawArgs: [String]) -> Int32 {
         if args[0] == "clear" {
             return try runClear(Array(args.dropFirst()), json: json)
         }
+        if args[0] == "status" {
+            guard args.count == 1 else { throw CLIError(ExitCode.invalidUsage, "status does not accept positional arguments") }
+            return try runStatus(json: json)
+        }
         let response: WorkerResponse
         switch args[0] {
-        case "sender":
-            guard args.count >= 2 else { throw CLIError(ExitCode.invalidUsage, "expected 'sender list' or 'sender authorize --sender KEY'") }
-            if args[1] == "list" {
-                guard args.count == 2 else { throw CLIError(ExitCode.invalidUsage, "sender list does not accept options") }
-                var entries: [SenderListEntry] = []
-                for definition in SenderRegistry.all {
-                    do {
-                        let result = try callWorker(WorkerRequest(operation: .status), sender: definition.key)
-                        entries.append(SenderListEntry(key: definition.key, displayName: result.appName,
-                                                       bundleIdentifier: result.bundleIdentifier,
-                                                       authorizationStatus: result.authorizationStatus, error: nil))
-                    } catch let error as CLIError {
-                        entries.append(SenderListEntry(key: definition.key, displayName: definition.displayName,
-                                                       bundleIdentifier: definition.bundleIdentifier,
-                                                       authorizationStatus: "unavailable", error: error.message))
-                    }
-                }
-                if json {
-                    let encoder = JSONEncoder()
-                    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-                    if let data = try? encoder.encode(entries) { FileHandle.standardOutput.write(data); FileHandle.standardOutput.write(Data("\n".utf8)) }
-                } else {
-                    for entry in entries { print("\(entry.key)\t\(entry.displayName)\t\(entry.bundleIdentifier)\t\(entry.authorizationStatus)") }
-                }
-                return ExitCode.success
-            }
-            guard args[1] == "authorize" else { throw CLIError(ExitCode.invalidUsage, "expected 'sender list' or 'sender authorize --sender KEY'") }
-            let options = try parseOptions(Array(args.dropFirst(2)), allowed: ["--sender"])
-            guard let sender = options["--sender"] else { throw CLIError(ExitCode.invalidUsage, "sender authorize requires --sender KEY") }
-            response = try callWorker(WorkerRequest(operation: .authorize), sender: sender)
         case "send":
             let options = try parseOptions(Array(args.dropFirst()), allowed: [
                 "--sender", "--title", "--subtitle", "--body", "--id", "--thread", "--sound"

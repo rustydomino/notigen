@@ -19,9 +19,8 @@ The executable is `Tools/notigen/build/notigen`. Check sender setup and
 authorization:
 
 ```sh
-Tools/notigen/build/notigen sender list
-Tools/notigen/build/notigen sender authorize --sender default
-Tools/notigen/build/notigen sender list --json
+Tools/notigen/build/notigen status
+Tools/notigen/build/notigen status --json
 ```
 
 Send a notification with Unicode and a custom request ID:
@@ -56,9 +55,9 @@ At the checkpoint, verify:
 
 - The initial sender status check from interactive Terminal reported bundle ID
   `dev.notigen.sender.default`, macOS 27.3, and initially `notDetermined`.
-- No permission prompt appeared. `sender authorize --sender default` returned
-  `denied` with error 1 and an instruction to enable NotiGen Default in System
-  Settings. After manual enablement, sender status reported `authorized` and
+- The initial authorization request did not show a prompt and reported `denied`
+  with error 1 and an instruction to enable NotiGen Default in System Settings.
+  After manual enablement, status reported `authorized` and
   sends worked. The sender is ad hoc signed; this Mac has no valid signing identity,
   so stable authorization across rebuilds remains unverified.
 - The operator observed banners titled `M1 unique one` and `M1 unique two` on
@@ -73,7 +72,7 @@ At the checkpoint, verify:
 To inspect machine-readable output and usage errors:
 
 ```sh
-Tools/notigen/build/notigen sender list --json
+Tools/notigen/build/notigen status --json
 Tools/notigen/build/notigen send --title "JSON check" --json
 Tools/notigen/build/notigen send --title
 ```
@@ -91,7 +90,7 @@ sh Tools/notigen/check-cli.sh
 ```
 
 Because the local sender is ad hoc signed, a rebuild may change its code
-identity and reset its notification permission. Run `sender list` after rebuilding;
+identity and reset its notification permission. Run `status` after rebuilding;
 if it reports `denied` or `notDetermined`, check System Settings > Notifications
 and enable NotiGen Default before the batch runs.
 
@@ -180,7 +179,7 @@ Build all three sender apps and inspect their current authorization states:
 
 ```sh
 sh Tools/notigen/build.sh
-Tools/notigen/build/notigen sender list
+Tools/notigen/build/notigen status
 ```
 
 Authorization is independent per app. Enable NotiGen Default, NotiGen Mail,
@@ -195,7 +194,7 @@ Tools/notigen/build/notigen batch --count 12 --interval-ms 100 \
 Verify each sender name appears in the notification subtitle, each sender's
 authorization is diagnosed independently, and the manifest attributes each
 item to the expected sender and bundle ID. Set grouping Off for each sender to
-inspect the items individually. Rebuild and run `sender list` again to check
+inspect the items individually. Rebuild and run `status` again to check
 that the three app identities remain stable. The local apps are ad hoc signed;
 macOS may require authorization to be enabled again after rebuilding.
 

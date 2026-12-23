@@ -119,9 +119,8 @@ Milestone 0. Preserve an existing useful NotiGen flag where practical; when
 breaking an old interface, document migration rather than silently dropping it.
 
 ```sh
-# Inspect readiness and sender permission state
-notigen sender list
-notigen sender authorize --sender default
+# Inspect sender identity and current permission state
+notigen status
 
 # One arbitrary notification
 notigen send --sender default --title "Test" \
@@ -272,8 +271,9 @@ feasibility probe; do not modify ShutUpMac behavior.
 **Implement:** Stable `notigen send`, sender status listing, `--help`, `--version`,
 reliable sender worker, authorization flow, exit/error reporting. Support title, subtitle,
 body, unique/custom request ID, optional thread, sound on/off. Make
-`sender list` show each sender's bundle identity and notification authorization
-state. Document installation and how to set Alerts.
+`status` show each sender's bundle identity and current notification
+authorization state. A sender's first `send` requests authorization when the
+status is `notDetermined`. Document installation and how to set Alerts.
 
 **Automated checks:** Argument validation; empty/Unicode content; IDs and threads;
 serialization; error mapping; deterministic output; malformed CLI invocations.
@@ -323,8 +323,9 @@ Record any workaround as a manual prerequisite. STOP.
 
 **Implement:** Ship at least three persistent, clearly named sender bundles:
 `default`, `mail`, and `chat` (e.g., NotiGen Default/Mail/Chat). Each has its own
-bundle identifier and icon where practical. Add `sender list`, `sender authorize`,
-`--senders`, and deterministic round-robin routing. Reuse shared worker code.
+bundle identifier and icon where practical. Add `status`, `--senders`, and
+deterministic round-robin routing. Reuse shared worker code. The first `send`
+for a sender requests authorization when needed.
 Do not implement arbitrary sender creation or impersonation of installed apps.
 
 **Automated checks:** Registry validation; bundle ID uniqueness; routing order;
@@ -423,7 +424,7 @@ where supported by available hardware/toolchain.
 **Manual checkpoint M6:**
 
 - [ ] Test from a clean checkout / fresh install path in an interactive session.
-- [ ] Confirm `notigen sender list`, a single notification, a 20-item batch,
+- [ ] Confirm `notigen status`, a single notification, a 20-item batch,
       multi-sender operation, scenario replay, and scoped cleanup.
 - [ ] Verify removing NotiGen does not remove or modify ShutUpMac or Notilog data.
 - [ ] Verify ShutUpMac still builds/works as before, including its existing test

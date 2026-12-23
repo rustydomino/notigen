@@ -17,8 +17,7 @@ with a distinct app icon.
 Check sender identities and authorization:
 
 ```sh
-Tools/notigen/build/notigen sender list
-Tools/notigen/build/notigen sender authorize --sender default
+Tools/notigen/build/notigen status
 ```
 
 Send one notification or a controlled batch:
@@ -75,6 +74,11 @@ human-observed visibility. Mixed batches include the sender name in each
 notification subtitle because macOS may render the same generic icon for all
 three sender apps in Notification Center, despite distinct icons in their app
 bundles.
+
+`status` reports each sender's identity and current authorization state without
+requesting permission. On a sender's first `send`, NotiGen requests permission
+if macOS reports `notDetermined`; if authorization was previously denied, enable
+that sender in System Settings > Notifications.
 
 Development instructions are in [AGENTS.md](AGENTS.md).
 

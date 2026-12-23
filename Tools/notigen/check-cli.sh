@@ -26,6 +26,9 @@ expect_usage_error() {
 
 expect_usage_error 2 unknown-command
 expect_usage_error 2 doctor
+expect_usage_error 2 sender list
+expect_usage_error 2 sender authorize --sender default
+expect_usage_error 2 status extra
 expect_usage_error 2 send --title
 expect_usage_error 2 send --sender unknown --title Test
 expect_usage_error 2 send --title '' --subtitle '' --body ''
@@ -39,7 +42,6 @@ expect_usage_error 2 batch --grouping unique --thread wrong-place
 expect_usage_error 2 batch --senders default,unknown
 expect_usage_error 2 batch --senders mail,mail
 expect_usage_error 2 batch --sender default --senders mail,chat
-expect_usage_error 2 sender authorize --sender unknown
 expect_usage_error 2 run
 expect_usage_error 2 run /no/such/notigen-scenario.json
 expect_usage_error 2 list

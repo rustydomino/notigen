@@ -2,7 +2,6 @@ import Foundation
 
 public enum WorkerOperation: String, Codable, Sendable {
     case status
-    case authorize
     case send
     case list
     case clear
