@@ -231,3 +231,78 @@ registration. No supported per-sender icon-cache reset was found. Changing a
 bundle ID may create a fresh notification identity, but also resets that
 sender's authorization. The operator chose to keep the stable bundle IDs and
 accept the generic notification icons.
+
+## M4 scenarios, listing, and scoped cleanup
+
+Build the current CLI and run the focused checks:
+
+```sh
+sh Tools/notigen/build.sh
+swift test --package-path Tools/notigen
+sh Tools/notigen/check-cli.sh
+```
+
+The sample scenario is `Tools/notigen/Scenarios/m4-mixed-unique.json`. Run it
+twice, saving manifests to distinct paths. The CLI prints each run ID:
+
+```sh
+Tools/notigen/build/notigen run Tools/notigen/Scenarios/m4-mixed-unique.json \
+  --output /tmp/notigen-m4-run-one.json
+Tools/notigen/build/notigen run Tools/notigen/Scenarios/m4-mixed-unique.json \
+  --output /tmp/notigen-m4-run-two.json
+```
+
+Copy the `Run ID` values from the output, then inspect both runs and the Mail
+sender. Listing is read-only and reports `delivered` and `pending` separately;
+pending may be zero because the current scenarios submit immediate requests.
+
+```sh
+Tools/notigen/build/notigen list --run RUN_ID_ONE
+Tools/notigen/build/notigen list --run RUN_ID_TWO
+Tools/notigen/build/notigen list --sender mail
+```
+
+Clear only the first run and verify the second run remains. Then clear Mail's
+notifications and confirm the Default and Chat items remain. Do not use the Mail
+`--all` command until the run-scoped check is complete, because it intentionally
+clears all NotiGen Mail items retained by that sender.
+
+```sh
+Tools/notigen/build/notigen clear --run RUN_ID_ONE
+Tools/notigen/build/notigen list --run RUN_ID_ONE
+Tools/notigen/build/notigen list --run RUN_ID_TWO
+Tools/notigen/build/notigen clear --sender mail --all
+Tools/notigen/build/notigen list --sender mail
+```
+
+For interruption/partial-manifest behavior, run the scenario with a new output
+path and press Control-C during the batch:
+
+```sh
+Tools/notigen/build/notigen run Tools/notigen/Scenarios/m4-mixed-unique.json \
+  --output /tmp/notigen-m4-interrupted.json
+```
+
+Verify the manifest exists and contains submitted items/status after interruption.
+Dismiss one notification manually and confirm a later `list --run` no longer
+reports it. `clear` asks each owning sender app to remove its own delivered and
+pending requests through UserNotifications. It does not operate on ShutUpMac's
+general notification dismissal behavior or on other apps' notifications.
+
+At this manual checkpoint, verify:
+
+- The two saved-scenario runs print distinct IDs and produce manifests with those IDs.
+- `list` reports retained items without removing them and separates their states.
+- Clearing run one leaves run two visible/listed.
+- Clearing NotiGen Mail leaves NotiGen Chat, Default, and real-app notifications alone.
+- A dismissed item disappears from that sender's delivered-list results.
+- An interrupted run leaves a usable partial manifest.
+
+### M4 manual findings
+
+PASS. The operator reports that the M4 scenario, listing, and scoped cleanup
+workflow all worked as expected. The two scenario runs produced distinct run
+IDs; run-scoped cleanup preserved the other run, and sender-scoped cleanup was
+limited to the selected NotiGen sender. Exact visible counts were not recorded;
+the CLI's delivered/pending list remains a report of retained API-owned items,
+not a claim about every banner shown on the desktop.

@@ -4,6 +4,26 @@ public enum WorkerOperation: String, Codable, Sendable {
     case status
     case authorize
     case send
+    case list
+    case clear
+}
+
+public struct NotificationRecord: Codable, Sendable, Equatable {
+    public let identifier: String
+    public let state: String
+    public let title: String
+    public let subtitle: String
+    public let body: String
+    public let threadIdentifier: String
+
+    public init(identifier: String, state: String, title: String, subtitle: String, body: String, threadIdentifier: String) {
+        self.identifier = identifier
+        self.state = state
+        self.title = title
+        self.subtitle = subtitle
+        self.body = body
+        self.threadIdentifier = threadIdentifier
+    }
 }
 
 public struct NotificationPayload: Codable, Sendable {
@@ -34,10 +54,15 @@ public struct NotificationPayload: Codable, Sendable {
 public struct WorkerRequest: Codable, Sendable {
     public var operation: WorkerOperation
     public var payload: NotificationPayload?
+    public var notificationIdentifiers: [String]
+    public var clearAll: Bool
 
-    public init(operation: WorkerOperation, payload: NotificationPayload? = nil) {
+    public init(operation: WorkerOperation, payload: NotificationPayload? = nil,
+                notificationIdentifiers: [String] = [], clearAll: Bool = false) {
         self.operation = operation
         self.payload = payload
+        self.notificationIdentifiers = notificationIdentifiers
+        self.clearAll = clearAll
     }
 }
 
@@ -55,6 +80,8 @@ public struct WorkerResponse: Codable, Sendable {
     public var apiSubmittedMonotonicNanoseconds: UInt64?
     public var requestCallbackDurationMilliseconds: Int64?
     public var failureExitCode: Int32?
+    public var notifications: [NotificationRecord]?
+    public var removedCount: Int?
 
     public init(
         success: Bool,
@@ -69,7 +96,9 @@ public struct WorkerResponse: Codable, Sendable {
         apiSubmittedAtUTC: String? = nil,
         apiSubmittedMonotonicNanoseconds: UInt64? = nil,
         requestCallbackDurationMilliseconds: Int64? = nil,
-        failureExitCode: Int32? = nil
+        failureExitCode: Int32? = nil,
+        notifications: [NotificationRecord]? = nil,
+        removedCount: Int? = nil
     ) {
         self.success = success
         self.message = message
@@ -84,6 +113,8 @@ public struct WorkerResponse: Codable, Sendable {
         self.apiSubmittedMonotonicNanoseconds = apiSubmittedMonotonicNanoseconds
         self.requestCallbackDurationMilliseconds = requestCallbackDurationMilliseconds
         self.failureExitCode = failureExitCode
+        self.notifications = notifications
+        self.removedCount = removedCount
     }
 }
 

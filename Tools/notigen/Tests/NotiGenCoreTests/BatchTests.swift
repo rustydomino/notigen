@@ -149,7 +149,7 @@ private final class TestClock {
         submit: { _ in BatchSubmission(apiAccepted: true, message: "accepted") }
     )
     let decoded = try JSONDecoder().decode(BatchManifest.self, from: JSONEncoder().encode(manifest))
-    #expect(decoded.schemaVersion == 2)
+    #expect(decoded.schemaVersion == 3)
     #expect(decoded.runID == "run-json")
     #expect(decoded.items.count == 1)
     #expect(decoded.status == .completed)

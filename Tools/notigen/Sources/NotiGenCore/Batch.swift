@@ -15,6 +15,7 @@ public struct BatchOptions: Codable, Sendable {
     public let prefix: String
     public let thread: String?
     public let force: Bool
+    public let templates: NotificationTemplates?
 
     public init(
         count: Int = 10,
@@ -24,7 +25,8 @@ public struct BatchOptions: Codable, Sendable {
         grouping: BatchGrouping = .unique,
         prefix: String = "Dismissal test",
         thread: String? = nil,
-        force: Bool = false
+        force: Bool = false,
+        templates: NotificationTemplates? = nil
     ) {
         self.count = count
         self.intervalMilliseconds = intervalMilliseconds
@@ -34,6 +36,7 @@ public struct BatchOptions: Codable, Sendable {
         self.prefix = prefix
         self.thread = thread
         self.force = force
+        self.templates = templates
     }
 
     public func validate() throws {
@@ -96,17 +99,18 @@ public struct PlannedBatchItem: Codable, Sendable {
 
 public struct BatchPlan: Codable, Sendable {
     public let runID: String
+    public let scenarioName: String?
     public let options: BatchOptions
     public let items: [PlannedBatchItem]
 
-    public init(options: BatchOptions, runID: String = UUID().uuidString.lowercased()) throws {
+    public init(options: BatchOptions, runID: String = UUID().uuidString.lowercased(), scenarioName: String? = nil) throws {
         try options.validate()
         self.runID = runID
+        self.scenarioName = scenarioName
         self.options = options
         self.items = try (1...options.count).map { index in
             let itemIndex = String(format: "%03d", index)
             let total = String(format: "%03d", options.count)
-            let title = "\(options.prefix) \(itemIndex)/\(total)"
             let identifier = "notigen.\(runID).\(index)"
             let threadIdentifier: String
             switch options.grouping {
@@ -119,10 +123,31 @@ public struct BatchPlan: Codable, Sendable {
             }
             let selectedSenders = options.senders ?? [options.sender]
             let sender = try SenderRegistry.definition(for: selectedSenders[(index - 1) % selectedSenders.count])
+            let title: String
+            let subtitle: String
+            let body: String
+            if let templates = options.templates {
+                title = try TemplateExpander.expand(templates.title, index: index, count: options.count, runID: runID, sender: sender.key)
+                subtitle = try TemplateExpander.expand(templates.subtitle, index: index, count: options.count, runID: runID, sender: sender.key)
+                body = try TemplateExpander.expand(templates.body, index: index, count: options.count, runID: runID, sender: sender.key)
+            } else {
+                title = "\(options.prefix) \(itemIndex)/\(total)"
+                subtitle = options.senders == nil ? "" : sender.displayName
+                body = "Run \(runID), item \(index)"
+            }
+            guard title.count <= 256, subtitle.count <= 256, body.count <= 4096 else {
+                throw CLIError(ExitCode.invalidUsage, "expanded scenario content exceeds notification field limits at item \(index)")
+            }
+            guard ![title, subtitle, body].allSatisfy(\.isEmpty) else {
+                throw CLIError(ExitCode.invalidUsage, "scenario item \(index) has no visible notification content")
+            }
+            guard ![title, subtitle, body].contains(where: { $0.unicodeScalars.contains(where: { $0.value == 0 }) }) else {
+                throw CLIError(ExitCode.invalidUsage, "expanded scenario content contains NUL at item \(index)")
+            }
             let payload = NotificationPayload(
                 title: title,
-                subtitle: options.senders == nil ? "" : sender.displayName,
-                body: "Run \(runID), item \(index)",
+                subtitle: subtitle,
+                body: body,
                 identifier: identifier,
                 threadIdentifier: threadIdentifier,
                 sound: "none"
@@ -204,6 +229,7 @@ public struct BatchSubmission: Sendable {
 public struct BatchManifest: Codable, Sendable {
     public let schemaVersion: Int
     public let runID: String
+    public let scenarioName: String?
     public let sender: String
     public let senderBundleIdentifier: String
     public let senders: [String]
@@ -220,8 +246,9 @@ public struct BatchManifest: Codable, Sendable {
     public let items: [BatchItemResult]
 
     public init(
-        schemaVersion: Int = 2,
+        schemaVersion: Int = 3,
         runID: String,
+        scenarioName: String? = nil,
         sender: String,
         senderBundleIdentifier: String,
         senders: [String] = ["default"],
@@ -239,6 +266,7 @@ public struct BatchManifest: Codable, Sendable {
     ) {
         self.schemaVersion = schemaVersion
         self.runID = runID
+        self.scenarioName = scenarioName
         self.sender = sender
         self.senderBundleIdentifier = senderBundleIdentifier
         self.senders = senders
@@ -317,6 +345,7 @@ public enum BatchExecutor {
         let status: BatchRunStatus = interrupted ? .interrupted : (errors == 0 ? .completed : .partial)
         return BatchManifest(
             runID: plan.runID,
+            scenarioName: plan.scenarioName,
             sender: (plan.options.senders ?? [plan.options.sender]).first ?? plan.options.sender,
             senderBundleIdentifier: plan.items.first?.senderBundleIdentifier ?? "",
             senders: plan.options.senders ?? [plan.options.sender],

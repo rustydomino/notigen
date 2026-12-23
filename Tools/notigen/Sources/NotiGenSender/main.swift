@@ -60,6 +60,10 @@ final class SenderDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable
                     } else {
                         self.send(payload, status: settings.authorizationStatus)
                     }
+                case .list:
+                    self.listNotifications(center, status: settings.authorizationStatus)
+                case .clear:
+                    self.clear(request, center: center, status: settings.authorizationStatus)
                 }
             }
         }
@@ -145,6 +149,56 @@ final class SenderDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable
         finish(success: true, message: message, authorizationStatus: statusName(status))
     }
 
+    private func listNotifications(_ center: UNUserNotificationCenter, status: UNAuthorizationStatus) {
+        center.getDeliveredNotifications { delivered in
+            center.getPendingNotificationRequests { pending in
+                let records = delivered.map { notification in
+                    NotificationRecord(identifier: notification.request.identifier, state: "delivered",
+                                       title: notification.request.content.title,
+                                       subtitle: notification.request.content.subtitle,
+                                       body: notification.request.content.body,
+                                       threadIdentifier: notification.request.content.threadIdentifier)
+                } + pending.map { request in
+                    NotificationRecord(identifier: request.identifier, state: "pending",
+                                       title: request.content.title, subtitle: request.content.subtitle,
+                                       body: request.content.body, threadIdentifier: request.content.threadIdentifier)
+                }
+                let deliveredCount = delivered.count
+                let pendingCount = pending.count
+                DispatchQueue.main.async {
+                    self.finish(success: true,
+                                message: "Listed \(deliveredCount) delivered and \(pendingCount) pending notification(s) owned by this sender.",
+                                authorizationStatus: self.statusName(status), notifications: records)
+                }
+            }
+        }
+    }
+
+    private func clear(_ request: WorkerRequest, center: UNUserNotificationCenter, status: UNAuthorizationStatus) {
+        if request.clearAll {
+            guard request.notificationIdentifiers.isEmpty else {
+                finish(success: false, message: "clearAll cannot be combined with notification identifiers",
+                       authorizationStatus: statusName(status), failureExitCode: ExitCode.invalidUsage)
+                return
+            }
+            center.removeAllDeliveredNotifications()
+            center.removeAllPendingNotificationRequests()
+            finish(success: true, message: "Requested removal of all delivered and pending notifications owned by this sender.",
+                   authorizationStatus: statusName(status))
+            return
+        }
+        let identifiers = Array(Set(request.notificationIdentifiers)).sorted()
+        guard !identifiers.isEmpty else {
+            finish(success: false, message: "clear requires notification identifiers or an explicit clearAll request",
+                   authorizationStatus: statusName(status), failureExitCode: ExitCode.invalidUsage)
+            return
+        }
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        finish(success: true, message: "Requested removal of \(identifiers.count) delivered/pending notification identifier(s) owned by this sender.",
+               authorizationStatus: statusName(status), removedCount: identifiers.count)
+    }
+
     private func isAuthorized(_ status: UNAuthorizationStatus) -> Bool {
         status == .authorized || status == .provisional
     }
@@ -172,7 +226,9 @@ final class SenderDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable
         apiSubmittedAtUTC: String? = nil,
         apiSubmittedMonotonicNanoseconds: UInt64? = nil,
         requestCallbackDurationMilliseconds: Int64? = nil,
-        failureExitCode: Int32? = nil
+        failureExitCode: Int32? = nil,
+        notifications: [NotificationRecord]? = nil,
+        removedCount: Int? = nil
     ) {
         let response = WorkerResponse(
             success: success,
@@ -187,7 +243,9 @@ final class SenderDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable
             apiSubmittedAtUTC: apiSubmittedAtUTC,
             apiSubmittedMonotonicNanoseconds: apiSubmittedMonotonicNanoseconds,
             requestCallbackDurationMilliseconds: requestCallbackDurationMilliseconds,
-            failureExitCode: failureExitCode
+            failureExitCode: failureExitCode,
+            notifications: notifications,
+            removedCount: removedCount
         )
         do {
             let encoder = JSONEncoder()

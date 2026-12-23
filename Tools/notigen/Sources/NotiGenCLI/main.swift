@@ -17,6 +17,39 @@ private struct SenderListEntry: Encodable {
     let error: String?
 }
 
+private struct OwnedNotification: Encodable {
+    let sender: String
+    let bundleIdentifier: String
+    let identifier: String
+    let state: String
+    let title: String
+    let subtitle: String
+    let body: String
+    let threadIdentifier: String
+}
+
+private struct OperationFailure: Encodable {
+    let sender: String
+    let error: String
+}
+
+private struct NotificationListReport: Encodable {
+    let runID: String?
+    let items: [OwnedNotification]
+    let failures: [OperationFailure]
+}
+
+private struct CleanupSenderResult: Encodable {
+    let sender: String
+    let requestedRemovalCount: Int?
+}
+
+private struct CleanupReport: Encodable {
+    let scope: String
+    let senders: [CleanupSenderResult]
+    let failures: [OperationFailure]
+}
+
 private func usage() -> String {
     """
     NotiGen \(version)
@@ -30,6 +63,10 @@ private func usage() -> String {
       notigen batch [--count N] [--interval-ms N] [--sender KEY | --senders KEY,KEY,...]
                     [--grouping unique|shared|none] [--prefix TEXT] [--thread ID]
                     [--output PATH] [--force] [--json]
+      notigen run SCENARIO.json [--output PATH] [--force] [--json]
+      notigen list (--sender KEY | --run RUN_ID) [--json]
+      notigen clear --run RUN_ID [--json]
+      notigen clear --sender KEY --all [--json]
       notigen --help
       notigen --version
 
@@ -48,6 +85,16 @@ private func batchUsage() -> String {
     Defaults: count 10, interval 100 ms, sender default, grouping unique.
     Counts above 100 require --force. The hard limit is 1000.
     A manifest is written to notigen-run-<run-id>.json unless --output is set.
+    """
+}
+
+private func scenarioUsage() -> String {
+    """
+    Usage:
+      notigen run SCENARIO.json [--output PATH] [--force] [--json]
+
+    Scenario schema version 1 accepts only the documented fields. The manifest
+    is written to notigen-run-<run-id>.json unless --output is set.
     """
 }
 
@@ -181,6 +228,194 @@ private func encodeManifest(_ manifest: BatchManifest) throws -> Data {
     return try encoder.encode(manifest)
 }
 
+private func executeBatch(plan: BatchPlan, outputPath: String?, json: Bool) throws -> Int32 {
+    let outputURL = try batchOutputURL(path: outputPath, runID: plan.runID)
+    let cancellation = BatchCancellation()
+    cancellation.install()
+    let manifest = BatchExecutor.execute(
+        plan: plan,
+        utcNow: timestampUTC,
+        monotonicNow: { DispatchTime.now().uptimeNanoseconds },
+        wait: { interval in
+            let deadline = DispatchTime.now().uptimeNanoseconds + UInt64(interval) * 1_000_000
+            while DispatchTime.now().uptimeNanoseconds < deadline && !cancellation.isCancelled() {
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+        },
+        isCancelled: cancellation.isCancelled,
+        submit: { item in
+            do {
+                let result = try callWorker(WorkerRequest(operation: .send, payload: item.payload), sender: item.sender)
+                return BatchSubmission(apiAccepted: result.apiAccepted ?? result.success, message: result.message,
+                                       apiSubmittedAtUTC: result.apiSubmittedAtUTC,
+                                       apiSubmittedMonotonicNanoseconds: result.apiSubmittedMonotonicNanoseconds,
+                                       requestCallbackDurationMilliseconds: result.requestCallbackDurationMilliseconds)
+            } catch let error as CLIError {
+                return BatchSubmission(apiAccepted: false, message: error.message)
+            } catch {
+                return BatchSubmission(apiAccepted: false, message: error.localizedDescription)
+            }
+        }
+    )
+
+    let manifestData = try encodeManifest(manifest)
+    do {
+        try manifestData.write(to: outputURL, options: .atomic)
+    } catch {
+        if json {
+            FileHandle.standardOutput.write(manifestData)
+            FileHandle.standardOutput.write(Data("\n".utf8))
+        }
+        FileHandle.standardError.write(Data("notigen: could not write run manifest at \(outputURL.path): \(error.localizedDescription)\n".utf8))
+        return ExitCode.internalError
+    }
+    if json {
+        FileHandle.standardOutput.write(manifestData)
+        FileHandle.standardOutput.write(Data("\n".utf8))
+    } else {
+        print("Run ID: \(manifest.runID)")
+        print("Status: \(manifest.status.rawValue)")
+        print("API accepted: \(manifest.acceptedCount)/\(manifest.requestedCount)")
+        print("Item errors: \(manifest.errorCount)")
+        print("Manifest: \(outputURL.path)")
+        for item in manifest.items where !item.apiAccepted {
+            FileHandle.standardError.write(Data("item \(item.sequence) (\(item.requestIdentifier)): \(item.message)\n".utf8))
+        }
+    }
+    return manifest.status == .completed ? ExitCode.success : ExitCode.partialBatch
+}
+
+private func runScenario(_ args: [String], json: Bool) throws -> Int32 {
+    if args == ["--help"] { print(scenarioUsage()); return ExitCode.success }
+    guard let path = args.first, !path.hasPrefix("--") else {
+        throw CLIError(ExitCode.invalidUsage, "run requires a scenario JSON path; use 'notigen run --help'")
+    }
+    let forceCount = args.dropFirst().filter { $0 == "--force" }.count
+    guard forceCount <= 1 else { throw CLIError(ExitCode.invalidUsage, "--force may only be used once") }
+    let optionArgs = Array(args.dropFirst().filter { $0 != "--force" })
+    let options = try parseOptions(optionArgs, allowed: ["--output"])
+    let scenarioData: Data
+    do { scenarioData = try Data(contentsOf: URL(fileURLWithPath: path)) }
+    catch { throw CLIError(ExitCode.invalidUsage, "could not read scenario at \(path): \(error.localizedDescription)") }
+    let scenario = try ScenarioDefinition.parse(scenarioData)
+    let batchOptions = try scenario.batchOptions(force: forceCount == 1)
+    let plan = try BatchPlan(options: batchOptions, scenarioName: scenario.name)
+    return try executeBatch(plan: plan, outputPath: options["--output"], json: json)
+}
+
+private func validateRunID(_ value: String) throws -> String {
+    let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
+    guard !value.isEmpty, value.count <= 128, value.unicodeScalars.allSatisfy(allowed.contains) else {
+        throw CLIError(ExitCode.invalidUsage, "run ID must contain only letters, digits, and hyphens")
+    }
+    return value
+}
+
+private func writeJSON<T: Encodable>(_ value: T) throws {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    let data = try encoder.encode(value)
+    FileHandle.standardOutput.write(data)
+    FileHandle.standardOutput.write(Data("\n".utf8))
+}
+
+private func runList(_ args: [String], json: Bool) throws -> Int32 {
+    let options = try parseOptions(args, allowed: ["--sender", "--run"])
+    guard (options["--sender"] != nil) != (options["--run"] != nil) else {
+        throw CLIError(ExitCode.invalidUsage, "list requires exactly one of --sender KEY or --run RUN_ID")
+    }
+    let runID = try options["--run"].map(validateRunID)
+    let definitions: [SenderDefinition]
+    if let key = options["--sender"] { definitions = [try SenderRegistry.definition(for: key)] }
+    else { definitions = SenderRegistry.all }
+    let prefix = runID.map { "notigen.\($0)." }
+    var items: [OwnedNotification] = []
+    var failures: [OperationFailure] = []
+    for definition in definitions {
+        do {
+            let response = try callWorker(WorkerRequest(operation: .list), sender: definition.key)
+            for record in response.notifications ?? [] where prefix == nil || record.identifier.hasPrefix(prefix!) {
+                items.append(OwnedNotification(sender: definition.key, bundleIdentifier: definition.bundleIdentifier,
+                                               identifier: record.identifier, state: record.state, title: record.title,
+                                               subtitle: record.subtitle, body: record.body,
+                                               threadIdentifier: record.threadIdentifier))
+            }
+        } catch let error as CLIError {
+            failures.append(OperationFailure(sender: definition.key, error: error.message))
+        } catch {
+            failures.append(OperationFailure(sender: definition.key, error: error.localizedDescription))
+        }
+    }
+    let report = NotificationListReport(runID: runID, items: items, failures: failures)
+    if json {
+        try writeJSON(report)
+    } else {
+        print("Notifications: \(items.count) (delivered: \(items.filter { $0.state == "delivered" }.count), pending: \(items.filter { $0.state == "pending" }.count))")
+        for item in items {
+            let label = [item.title, item.subtitle, item.body].filter { !$0.isEmpty }.joined(separator: " — ")
+            print("\(item.sender)\t\(item.state)\t\(item.identifier)\t\(label)")
+        }
+        for failure in failures { FileHandle.standardError.write(Data("sender \(failure.sender): \(failure.error)\n".utf8)) }
+    }
+    return failures.isEmpty ? ExitCode.success : ExitCode.partialBatch
+}
+
+private func runClear(_ args: [String], json: Bool) throws -> Int32 {
+    let allFlags = args.filter { $0 == "--all" }.count
+    guard allFlags <= 1 else { throw CLIError(ExitCode.invalidUsage, "--all may only be used once") }
+    let options = try parseOptions(args.filter { $0 != "--all" }, allowed: ["--sender", "--run"])
+    let hasSender = options["--sender"] != nil
+    let hasRun = options["--run"] != nil
+    guard hasSender != hasRun else {
+        throw CLIError(ExitCode.invalidUsage, "clear requires either --run RUN_ID or --sender KEY --all")
+    }
+    if hasSender && allFlags != 1 {
+        throw CLIError(ExitCode.invalidUsage, "sender-wide cleanup requires the explicit --all flag")
+    }
+    if hasRun && allFlags != 0 {
+        throw CLIError(ExitCode.invalidUsage, "--all is only valid with --sender KEY")
+    }
+
+    let runID = try options["--run"].map(validateRunID)
+    let scope = runID.map { "run:\($0)" } ?? "sender:\(options["--sender"]!) --all"
+    let definitions = try options["--sender"].map { [try SenderRegistry.definition(for: $0)] } ?? SenderRegistry.all
+    var senderResults: [CleanupSenderResult] = []
+    var failures: [OperationFailure] = []
+    for definition in definitions {
+        do {
+            if let runID {
+                let response = try callWorker(WorkerRequest(operation: .list), sender: definition.key)
+                let prefix = "notigen.\(runID)."
+                let identifiers = Array(Set((response.notifications ?? []).map(\.identifier).filter { $0.hasPrefix(prefix) })).sorted()
+                if !identifiers.isEmpty {
+                    _ = try callWorker(WorkerRequest(operation: .clear, notificationIdentifiers: identifiers), sender: definition.key)
+                }
+                senderResults.append(CleanupSenderResult(sender: definition.key, requestedRemovalCount: identifiers.count))
+            } else {
+                _ = try callWorker(WorkerRequest(operation: .clear, clearAll: true), sender: definition.key)
+                senderResults.append(CleanupSenderResult(sender: definition.key, requestedRemovalCount: nil))
+            }
+        } catch let error as CLIError {
+            failures.append(OperationFailure(sender: definition.key, error: error.message))
+        } catch {
+            failures.append(OperationFailure(sender: definition.key, error: error.localizedDescription))
+        }
+    }
+    let report = CleanupReport(scope: scope, senders: senderResults, failures: failures)
+    if json {
+        try writeJSON(report)
+    } else {
+        if let runID {
+            let total = senderResults.compactMap(\.requestedRemovalCount).reduce(0, +)
+            print("Run \(runID): requested removal of \(total) matching notification identifier(s).")
+        } else {
+            print("Requested removal of all delivered and pending notifications owned by sender \(options["--sender"]!).")
+        }
+        for failure in failures { FileHandle.standardError.write(Data("sender \(failure.sender): \(failure.error)\n".utf8)) }
+    }
+    return failures.isEmpty ? ExitCode.success : ExitCode.partialBatch
+}
+
 private func runBatch(_ args: [String], json: Bool) throws -> Int32 {
     let forceFlags = args.filter { $0 == "--force" }.count
     guard forceFlags <= 1 else { throw CLIError(ExitCode.invalidUsage, "--force may only be used once") }
@@ -223,65 +458,7 @@ private func runBatch(_ args: [String], json: Bool) throws -> Int32 {
         force: forceFlags == 1
     )
     let plan = try BatchPlan(options: batchOptions)
-    let outputURL = try batchOutputURL(path: options["--output"], runID: plan.runID)
-    let cancellation = BatchCancellation()
-    cancellation.install()
-
-    let manifest = BatchExecutor.execute(
-        plan: plan,
-        utcNow: timestampUTC,
-        monotonicNow: { DispatchTime.now().uptimeNanoseconds },
-        wait: { interval in
-            let deadline = DispatchTime.now().uptimeNanoseconds + UInt64(interval) * 1_000_000
-            while DispatchTime.now().uptimeNanoseconds < deadline && !cancellation.isCancelled() {
-                Thread.sleep(forTimeInterval: 0.01)
-            }
-        },
-        isCancelled: cancellation.isCancelled,
-        submit: { item in
-            do {
-                let result = try callWorker(WorkerRequest(operation: .send, payload: item.payload), sender: item.sender)
-                return BatchSubmission(
-                    apiAccepted: result.apiAccepted ?? result.success,
-                    message: result.message,
-                    apiSubmittedAtUTC: result.apiSubmittedAtUTC,
-                    apiSubmittedMonotonicNanoseconds: result.apiSubmittedMonotonicNanoseconds,
-                    requestCallbackDurationMilliseconds: result.requestCallbackDurationMilliseconds
-                )
-            } catch let error as CLIError {
-                return BatchSubmission(apiAccepted: false, message: error.message)
-            } catch {
-                return BatchSubmission(apiAccepted: false, message: error.localizedDescription)
-            }
-        }
-    )
-
-    let manifestData = try encodeManifest(manifest)
-    do {
-        try manifestData.write(to: outputURL, options: .atomic)
-    } catch {
-        if json {
-            FileHandle.standardOutput.write(manifestData)
-            FileHandle.standardOutput.write(Data("\n".utf8))
-        }
-        FileHandle.standardError.write(Data("notigen: could not write run manifest at \(outputURL.path): \(error.localizedDescription)\n".utf8))
-        return ExitCode.internalError
-    }
-
-    if json {
-        FileHandle.standardOutput.write(manifestData)
-        FileHandle.standardOutput.write(Data("\n".utf8))
-    } else {
-        print("Run ID: \(manifest.runID)")
-        print("Status: \(manifest.status.rawValue)")
-        print("API accepted: \(manifest.acceptedCount)/\(manifest.requestedCount)")
-        print("Item errors: \(manifest.errorCount)")
-        print("Manifest: \(outputURL.path)")
-        for item in manifest.items where !item.apiAccepted {
-            FileHandle.standardError.write(Data("item \(item.sequence) (\(item.requestIdentifier)): \(item.message)\n".utf8))
-        }
-    }
-    return manifest.status == .completed ? ExitCode.success : ExitCode.partialBatch
+    return try executeBatch(plan: plan, outputPath: options["--output"], json: json)
 }
 
 private func parseOptions(_ args: [String], allowed: Set<String>) throws -> [String: String] {
@@ -335,6 +512,15 @@ private func run(_ rawArgs: [String]) -> Int32 {
                 return ExitCode.success
             }
             return try runBatch(Array(args.dropFirst()), json: json)
+        }
+        if args[0] == "run" {
+            return try runScenario(Array(args.dropFirst()), json: json)
+        }
+        if args[0] == "list" {
+            return try runList(Array(args.dropFirst()), json: json)
+        }
+        if args[0] == "clear" {
+            return try runClear(Array(args.dropFirst()), json: json)
         }
         let response: WorkerResponse
         switch args[0] {

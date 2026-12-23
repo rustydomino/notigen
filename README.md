@@ -30,17 +30,32 @@ Tools/notigen/build/notigen batch --count 20 --interval-ms 100 \
   --sender default --grouping unique --prefix "Dismissal test"
 Tools/notigen/build/notigen batch --count 12 --interval-ms 100 \
   --senders default,mail,chat --grouping unique --prefix "Mixed sender test"
+Tools/notigen/build/notigen run Tools/notigen/Scenarios/m4-mixed-unique.json
+Tools/notigen/build/notigen list --run <run-id>
+Tools/notigen/build/notigen clear --run <run-id>
 ```
 
 Batch runs write a JSON manifest named `notigen-run-<run-id>.json` in the
 current directory. Use `--output PATH` to choose another new path. Counts over
 100 need `--force`; the hard limit is 1000.
 
+`run` reads strict schema-versioned JSON. Scenario templates support `{index}`,
+`{index:03}`, `{count}`, `{count:03}`, `{run_id}`, and `{sender}`. A saved
+example is in [Tools/notigen/Scenarios/m4-mixed-unique.json](Tools/notigen/Scenarios/m4-mixed-unique.json).
+Each run writes a manifest with its run ID. `list --run` reports retained
+delivered and pending requests belonging to NotiGen senders; it does not change
+them. `clear --run` requests removal of only that run's matching notifications.
+`clear --sender KEY --all` explicitly requests removal of all delivered and
+pending requests belonging to that one NotiGen sender. These operations use
+each sender app's UserNotifications access and cannot clear other applications'
+notifications. Removal is an OS request and does not guarantee an already shown
+desktop card disappears instantly.
+
 ## Current scope
 
-Milestones 0–3 provide single notifications, controlled batches, and three
-synthetic sender identities with deterministic round-robin routing. Saved
-scenarios, notification listing, and cleanup remain planned. See
+Milestones 0–4 provide single notifications, controlled batches, three
+synthetic sender identities with deterministic round-robin routing, saved
+scenarios, read-only listing, and sender-scoped cleanup. See
 [NOTIGEN_SPEC.md](NOTIGEN_SPEC.md) for the roadmap and
 [Tools/notigen/MANUAL_TESTING.md](Tools/notigen/MANUAL_TESTING.md) for build,
 automated checks, CLI details, and recorded manual results.

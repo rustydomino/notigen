@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "name": "M4 mixed unique",
+  "count": 6,
+  "interval_ms": 100,
+  "senders": ["default", "mail", "chat"],
+  "grouping": "unique",
+  "title_template": "M4 {sender} {index:03}/{count:03}",
+  "subtitle_template": "NotiGen {sender}",
+  "body_template": "Run {run_id}, item {index}"
+}

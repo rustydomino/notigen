@@ -342,7 +342,7 @@ operation results; mixed failure behavior.
 
 **Gate:** Mixed-source test is repeatable; STOP.
 
-### Milestone 4 - Scenario files, inspection, and scoped cleanup
+### Milestone 4 - Scenario files, inspection, and scoped cleanup — completed
 
 **Implement:** `run <scenario.json>`, versioned schema, `list --sender` and
 `list --run`, `clear --run`, and explicitly scoped `clear --sender ... --all`.
@@ -366,6 +366,12 @@ clear; partial cleanup failure; filesystem and JSON encoding errors.
       delivered-list results; no false promise of complete UI visibility.
 
 **Gate:** No destructive cross-run or cross-app effects; STOP.
+
+**M4 result:** Implemented the v1 scenario runner, manifests, read-only listing,
+and sender-scoped cleanup. The 19-test Swift suite and CLI smoke checks passed.
+The operator completed the manual checkpoint and reported that the workflow
+worked as expected. See `Tools/notigen/MANUAL_TESTING.md` for commands and the
+recorded result.
 
 ### Milestone 5 - ShutUpMac dismissal benchmark protocol
 
