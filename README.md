@@ -28,6 +28,7 @@ Tools/notigen/build/notigen batch --count 20 --interval-ms 100 \
   --sender default --grouping unique --prefix "Dismissal test"
 Tools/notigen/build/notigen batch --count 12 --interval-ms 100 \
   --senders default,mail,chat --grouping unique --prefix "Mixed sender test"
+Tools/notigen/build/notigen templates
 Tools/notigen/build/notigen run Tools/notigen/Scenarios/m4-mixed-unique.json
 Tools/notigen/build/notigen list --run <run-id>
 Tools/notigen/build/notigen clear --run <run-id>
@@ -40,6 +41,10 @@ current directory. Use `--output PATH` to choose another new path. Counts over
 `run` reads strict schema-versioned JSON. Scenario templates support `{index}`,
 `{index:03}`, `{count}`, `{count:03}`, `{run_id}`, and `{sender}`. A saved
 example is in [Tools/notigen/Scenarios/m4-mixed-unique.json](Tools/notigen/Scenarios/m4-mixed-unique.json).
+Run `notigen templates` to write commented sample configurations to
+`SCENARIO.json.templates` in the current directory. The generated file is not
+valid JSON; copy one configuration and remove its comments before using it with
+`notigen run`.
 Each run writes a manifest with its run ID. `list --run` reports retained
 delivered and pending requests belonging to NotiGen senders; it does not change
 them. `clear --run` requests removal of only that run's matching notifications.

@@ -81,6 +81,7 @@ private func usage() -> String {
       notigen batch [--count N] [--interval-ms N] [--sender KEY | --senders KEY,KEY,...]
                     [--grouping unique|shared|none] [--prefix TEXT] [--thread ID]
                     [--output PATH] [--force] [--json]
+      notigen templates
       notigen run SCENARIO.json [--output PATH] [--force] [--json]
       notigen list (--sender KEY | --run RUN_ID) [--json]
       notigen clear --run RUN_ID [--json]
@@ -95,6 +96,72 @@ private func usage() -> String {
     Status is read-only. A sender's first send requests notification permission
     if macOS reports that authorization has not yet been determined.
     """
+}
+
+private let scenarioTemplates = #"""
+// THIS IS NOT VALID JSON.
+// Choose JUST ONE configuration below, copy it into your own file,
+// and edit out all comments and the other configurations.
+
+
+// CONFIG 1: Send five notifications from NotiGen Mail, one after another.
+// Each notification gets its own grouping ID.
+{
+  "schema_version": 1,
+  "name": "Mail separate notifications",
+  "count": 5,
+  "interval_ms": 500,
+  "senders": ["mail"],
+  "grouping": "unique",
+  "title_template": "Mail test {index:03}/{count:03}",
+  "subtitle_template": "NotiGen {sender}",
+  "body_template": "Notification {index} of {count}. Run {run_id}."
+}
+
+
+// CONFIG 2: Send twelve notifications, rotating through all three NotiGen apps.
+// They share a grouping ID so macOS can group related notifications.
+{
+  "schema_version": 1,
+  "name": "Mixed sender group",
+  "count": 12,
+  "interval_ms": 500,
+  "senders": ["default", "mail", "chat"],
+  "grouping": "shared",
+  "title_template": "Mixed test {index:03}/{count:03}",
+  "subtitle_template": "From NotiGen {sender}",
+  "body_template": "Notification {index} of {count}. Run {run_id}."
+}
+
+
+// CONFIG 3: Send three quick notifications from NotiGen Chat.
+// No grouping ID is set; macOS may still group them by app.
+{
+  "schema_version": 1,
+  "name": "Quick Chat test",
+  "count": 3,
+  "interval_ms": 0,
+  "senders": ["chat"],
+  "grouping": "none",
+  "title_template": "Chat test {index:03}/{count:03}",
+  "subtitle_template": "NotiGen {sender}",
+  "body_template": "Notification {index} of {count}. Run {run_id}."
+}
+"""#
+
+private func writeScenarioTemplates() throws -> Int32 {
+    let outputURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        .appendingPathComponent("SCENARIO.json.templates")
+    guard !FileManager.default.fileExists(atPath: outputURL.path) else {
+        throw CLIError(ExitCode.invalidUsage, "scenario template already exists at \(outputURL.path); move or rename it before running 'notigen templates'")
+    }
+    do {
+        try Data(scenarioTemplates.utf8).write(to: outputURL, options: .atomic)
+    } catch {
+        throw CLIError(ExitCode.internalError, "could not write scenario template at \(outputURL.path): \(error.localizedDescription)")
+    }
+    print("Scenario template written to \(outputURL.path)")
+    return ExitCode.success
 }
 
 private func batchUsage() -> String {
@@ -595,6 +662,12 @@ private func run(_ rawArgs: [String]) -> Int32 {
         }
         if args[0] == "run" {
             return try runScenario(Array(args.dropFirst()), json: json)
+        }
+        if args[0] == "templates" {
+            guard args.count == 1 else {
+                throw CLIError(ExitCode.invalidUsage, "templates does not accept arguments")
+            }
+            return try writeScenarioTemplates()
         }
         if args[0] == "list" {
             return try runList(Array(args.dropFirst()), json: json)
