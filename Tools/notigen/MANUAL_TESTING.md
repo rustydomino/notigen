@@ -23,6 +23,11 @@ Tools/notigen/build/notigen status
 Tools/notigen/build/notigen status --json
 ```
 
+`status` is read-only. It reports the authorization state and the values
+UserNotifications exposes for alert permission, alert style, and Notification
+Center delivery. Compare those fields across senders when their System Settings
+appear identical but their presentation differs.
+
 Send a notification with Unicode and a custom request ID:
 
 ```sh
@@ -219,17 +224,16 @@ The operator confirmed that the mixed batch subtitles identify NotiGen Default,
 NotiGen Mail, and NotiGen Chat, and that notifications remain on the desktop
 with Persistent alert style. The shared-thread run formed stacks by sender app;
 the operator initially missed the stacks in the newer Notification Center
-interface, then confirmed they were present. Notification icons continued to
-look like the same macOS placeholder. The operator considers distinct icons
-unimportant for this testing app, so sender names in subtitles are the visual
-identity check for M3.
+interface, then confirmed they were present. At first, notification icons looked
+like the same macOS placeholder despite distinct icons in the app bundles. In a
+later check, the operator confirmed the custom icons now display distinctly; the
+cause of the change is unknown.
 
-The app bundles contain distinct icons, but Notification Center continues to
-show the same generic icon after rebuilding and forcing Launch Services
-registration. No supported per-sender icon-cache reset was found. Changing a
-bundle ID may create a fresh notification identity, but also resets that
-sender's authorization. The operator chose to keep the stable bundle IDs and
-accept the generic notification icons.
+Earlier attempts to refresh Launch Services did not change the generic icons,
+and no supported per-sender icon-cache reset was found. Changing a bundle ID may
+create a fresh notification identity, but also resets that sender's
+authorization. The icons later began displaying distinctly without a bundle ID
+change.
 
 ## M4 scenarios, listing, and scoped cleanup
 
@@ -307,3 +311,9 @@ IDs; run-scoped cleanup preserved the other run, and sender-scoped cleanup was
 limited to the selected NotiGen sender. Exact visible counts were not recorded;
 the CLI's delivered/pending list remains a report of retained API-owned items,
 not a claim about every banner shown on the desktop.
+The operator confirmed that a delivered notification disappears from `list`
+after it is dismissed, so the command does not provide a history of past items.
+The operator later found that NotiGen Mail notifications had been muted, which
+explained why accepted notifications appeared in Notification Center without
+desktop alerts. The `status` output showed enabled alert and Notification Center
+settings for Mail but does not currently expose that mute state.

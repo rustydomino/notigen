@@ -36,7 +36,7 @@ final class SenderDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable
             DispatchQueue.main.async {
                 switch request.operation {
                 case .status:
-                    self.reportStatus(settings.authorizationStatus)
+                    self.reportStatus(settings)
                 case .send:
                     guard let payload = request.payload else {
                         self.finish(success: false, message: "worker request is missing notification content",
@@ -121,12 +121,16 @@ final class SenderDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable
         }
     }
 
-    private func reportStatus(_ status: UNAuthorizationStatus) {
+    private func reportStatus(_ settings: UNNotificationSettings) {
+        let status = settings.authorizationStatus
         let enabled = isAuthorized(status)
         let message = enabled
             ? "Sender is ready to submit notification requests."
             : "Enable \(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "NotiGen Default") in System Settings > Notifications."
-        finish(success: true, message: message, authorizationStatus: statusName(status))
+        finish(success: true, message: message, authorizationStatus: statusName(status),
+               alertSetting: notificationSettingName(settings.alertSetting),
+               alertStyle: alertStyleName(settings.alertStyle),
+               notificationCenterSetting: notificationSettingName(settings.notificationCenterSetting))
     }
 
     private func listNotifications(_ center: UNUserNotificationCenter, status: UNAuthorizationStatus) {
@@ -197,10 +201,31 @@ final class SenderDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable
         }
     }
 
+    private func notificationSettingName(_ setting: UNNotificationSetting) -> String {
+        switch setting {
+        case .enabled: return "enabled"
+        case .disabled: return "disabled"
+        case .notSupported: return "notSupported"
+        @unknown default: return "unknown"
+        }
+    }
+
+    private func alertStyleName(_ style: UNAlertStyle) -> String {
+        switch style {
+        case .none: return "none"
+        case .banner: return "banner"
+        case .alert: return "alert"
+        @unknown default: return "unknown"
+        }
+    }
+
     private func finish(
         success: Bool,
         message: String,
         authorizationStatus: String,
+        alertSetting: String? = nil,
+        alertStyle: String? = nil,
+        notificationCenterSetting: String? = nil,
         requestIdentifier: String? = nil,
         apiAccepted: Bool? = nil,
         apiSubmittedAtUTC: String? = nil,
@@ -218,6 +243,9 @@ final class SenderDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable
             appPath: Bundle.main.bundleURL.path,
             macOSVersion: ProcessInfo.processInfo.operatingSystemVersionString,
             authorizationStatus: authorizationStatus,
+            alertSetting: alertSetting,
+            alertStyle: alertStyle,
+            notificationCenterSetting: notificationCenterSetting,
             requestIdentifier: requestIdentifier,
             apiAccepted: apiAccepted,
             apiSubmittedAtUTC: apiSubmittedAtUTC,

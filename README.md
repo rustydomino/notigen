@@ -71,14 +71,14 @@ System Settings > Notifications; set grouping Off for separate items. The local
 senders are ad hoc signed, so authorization may need to be enabled manually and
 can reset after a rebuild. Manifests report API acceptance and timing, not
 human-observed visibility. Mixed batches include the sender name in each
-notification subtitle because macOS may render the same generic icon for all
-three sender apps in Notification Center, despite distinct icons in their app
-bundles.
+notification subtitle for clear identification. The operator later confirmed
+that the three custom sender icons display distinctly in Notification Center.
 
-`status` reports each sender's identity and current authorization state without
-requesting permission. On a sender's first `send`, NotiGen requests permission
-if macOS reports `notDetermined`; if authorization was previously denied, enable
-that sender in System Settings > Notifications.
+`status` reports each sender's identity, authorization, alert permission/style,
+and Notification Center setting without requesting permission. On a sender's
+first `send`, NotiGen requests permission if macOS reports `notDetermined`; if
+authorization was previously denied, enable that sender in System Settings >
+Notifications.
 
 Development instructions are in [AGENTS.md](AGENTS.md).
 

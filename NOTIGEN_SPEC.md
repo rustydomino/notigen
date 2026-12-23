@@ -271,9 +271,10 @@ feasibility probe; do not modify ShutUpMac behavior.
 **Implement:** Stable `notigen send`, sender status listing, `--help`, `--version`,
 reliable sender worker, authorization flow, exit/error reporting. Support title, subtitle,
 body, unique/custom request ID, optional thread, sound on/off. Make
-`status` show each sender's bundle identity and current notification
-authorization state. A sender's first `send` requests authorization when the
-status is `notDetermined`. Document installation and how to set Alerts.
+`status` show each sender's bundle identity, authorization state, alert
+permission/style, and Notification Center setting. A sender's first `send`
+requests authorization when the status is `notDetermined`. Document installation
+and how to set Alerts.
 
 **Automated checks:** Argument validation; empty/Unicode content; IDs and threads;
 serialization; error mapping; deterministic output; malformed CLI invocations.

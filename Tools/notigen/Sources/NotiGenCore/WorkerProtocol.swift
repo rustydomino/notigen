@@ -73,6 +73,9 @@ public struct WorkerResponse: Codable, Sendable {
     public var appPath: String
     public var macOSVersion: String
     public var authorizationStatus: String
+    public var alertSetting: String?
+    public var alertStyle: String?
+    public var notificationCenterSetting: String?
     public var requestIdentifier: String?
     public var apiAccepted: Bool?
     public var apiSubmittedAtUTC: String?
@@ -90,6 +93,9 @@ public struct WorkerResponse: Codable, Sendable {
         appPath: String,
         macOSVersion: String,
         authorizationStatus: String,
+        alertSetting: String? = nil,
+        alertStyle: String? = nil,
+        notificationCenterSetting: String? = nil,
         requestIdentifier: String? = nil,
         apiAccepted: Bool? = nil,
         apiSubmittedAtUTC: String? = nil,
@@ -106,6 +112,9 @@ public struct WorkerResponse: Codable, Sendable {
         self.appPath = appPath
         self.macOSVersion = macOSVersion
         self.authorizationStatus = authorizationStatus
+        self.alertSetting = alertSetting
+        self.alertStyle = alertStyle
+        self.notificationCenterSetting = notificationCenterSetting
         self.requestIdentifier = requestIdentifier
         self.apiAccepted = apiAccepted
         self.apiSubmittedAtUTC = apiSubmittedAtUTC

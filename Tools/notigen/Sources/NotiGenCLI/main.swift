@@ -14,6 +14,9 @@ private struct SenderStatusEntry: Encodable {
     let displayName: String
     let bundleIdentifier: String
     let authorizationStatus: String
+    let alertSetting: String?
+    let alertStyle: String?
+    let notificationCenterSetting: String?
     let error: String?
 }
 
@@ -87,6 +90,8 @@ private func usage() -> String {
 
     A successful send means macOS accepted the request. It does not guarantee
     that a banner appeared or that the notification remains in Notification Center.
+    For instance, a notification might be accepted but notifications from that app
+    may be muted by the user.
     Status is read-only. A sender's first send requests notification permission
     if macOS reports that authorization has not yet been determined.
     """
@@ -546,18 +551,21 @@ private func runStatus(json: Bool) throws -> Int32 {
             let result = try callWorker(WorkerRequest(operation: .status), sender: definition.key)
             entries.append(SenderStatusEntry(key: definition.key, displayName: result.appName,
                                              bundleIdentifier: result.bundleIdentifier,
-                                             authorizationStatus: result.authorizationStatus, error: nil))
+                                             authorizationStatus: result.authorizationStatus,
+                                             alertSetting: result.alertSetting, alertStyle: result.alertStyle,
+                                             notificationCenterSetting: result.notificationCenterSetting, error: nil))
         } catch let error as CLIError {
             entries.append(SenderStatusEntry(key: definition.key, displayName: definition.displayName,
                                              bundleIdentifier: definition.bundleIdentifier,
-                                             authorizationStatus: "unavailable", error: error.message))
+                                             authorizationStatus: "unavailable", alertSetting: nil,
+                                             alertStyle: nil, notificationCenterSetting: nil, error: error.message))
         }
     }
     if json {
         try writeJSON(entries)
     } else {
         for entry in entries {
-            print("\(entry.key)\t\(entry.displayName)\t\(entry.bundleIdentifier)\t\(entry.authorizationStatus)")
+            print("\(entry.key)\t\(entry.displayName)\t\(entry.authorizationStatus)\talerts=\(entry.alertSetting ?? "unknown")\tstyle=\(entry.alertStyle ?? "unknown")\tnotificationCenter=\(entry.notificationCenterSetting ?? "unknown")\t\(entry.bundleIdentifier)")
             if let error = entry.error { FileHandle.standardError.write(Data("sender \(entry.key): \(error)\n".utf8)) }
         }
     }
