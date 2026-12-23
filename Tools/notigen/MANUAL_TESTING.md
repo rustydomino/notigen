@@ -255,6 +255,8 @@ Tools/notigen/build/notigen run Tools/notigen/Scenarios/m4-mixed-unique.json \
 Copy the `Run ID` values from the output, then inspect both runs and the Mail
 sender. Listing is read-only and reports `delivered` and `pending` separately;
 pending may be zero because the current scenarios submit immediate requests.
+The text output gives overall and per-sender counts before listing notifications;
+`--json` includes those counts in a `summary` object and retains the item details.
 
 ```sh
 Tools/notigen/build/notigen list --run RUN_ID_ONE

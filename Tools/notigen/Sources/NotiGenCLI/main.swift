@@ -19,6 +19,7 @@ private struct SenderListEntry: Encodable {
 
 private struct OwnedNotification: Encodable {
     let sender: String
+    let senderDisplayName: String
     let bundleIdentifier: String
     let identifier: String
     let state: String
@@ -28,6 +29,21 @@ private struct OwnedNotification: Encodable {
     let threadIdentifier: String
 }
 
+private struct NotificationCounts: Encodable {
+    let total: Int
+    let delivered: Int
+    let pending: Int
+    let other: Int
+}
+
+private struct NotificationListSummary: Encodable {
+    let total: Int
+    let delivered: Int
+    let pending: Int
+    let other: Int
+    let bySender: [String: NotificationCounts]
+}
+
 private struct OperationFailure: Encodable {
     let sender: String
     let error: String
@@ -35,6 +51,7 @@ private struct OperationFailure: Encodable {
 
 private struct NotificationListReport: Encodable {
     let runID: String?
+    let summary: NotificationListSummary
     let items: [OwnedNotification]
     let failures: [OperationFailure]
 }
@@ -274,9 +291,13 @@ private func executeBatch(plan: BatchPlan, outputPath: String?, json: Bool) thro
         FileHandle.standardOutput.write(Data("\n".utf8))
     } else {
         print("Run ID: \(manifest.runID)")
+        if let scenarioName = manifest.scenarioName { print("Scenario: \(scenarioName)") }
+        print("Senders: \(manifest.senders.joined(separator: ", "))")
+        print("Grouping: \(manifest.grouping.rawValue); interval: \(manifest.intervalMilliseconds) ms")
         print("Status: \(manifest.status.rawValue)")
         print("API accepted: \(manifest.acceptedCount)/\(manifest.requestedCount)")
         print("Item errors: \(manifest.errorCount)")
+        print("Duration: \(manifest.durationMilliseconds) ms")
         print("Manifest: \(outputURL.path)")
         for item in manifest.items where !item.apiAccepted {
             FileHandle.standardError.write(Data("item \(item.sequence) (\(item.requestIdentifier)): \(item.message)\n".utf8))
@@ -328,14 +349,15 @@ private func runList(_ args: [String], json: Bool) throws -> Int32 {
     let definitions: [SenderDefinition]
     if let key = options["--sender"] { definitions = [try SenderRegistry.definition(for: key)] }
     else { definitions = SenderRegistry.all }
-    let prefix = runID.map { "notigen.\($0)." }
     var items: [OwnedNotification] = []
     var failures: [OperationFailure] = []
     for definition in definitions {
         do {
             let response = try callWorker(WorkerRequest(operation: .list), sender: definition.key)
-            for record in response.notifications ?? [] where prefix == nil || record.identifier.hasPrefix(prefix!) {
-                items.append(OwnedNotification(sender: definition.key, bundleIdentifier: definition.bundleIdentifier,
+            for record in response.notifications ?? [] {
+                if let runID, !record.identifier.hasPrefix("notigen.\(runID).") { continue }
+                items.append(OwnedNotification(sender: definition.key, senderDisplayName: definition.displayName,
+                                               bundleIdentifier: definition.bundleIdentifier,
                                                identifier: record.identifier, state: record.state, title: record.title,
                                                subtitle: record.subtitle, body: record.body,
                                                threadIdentifier: record.threadIdentifier))
@@ -346,14 +368,39 @@ private func runList(_ args: [String], json: Bool) throws -> Int32 {
             failures.append(OperationFailure(sender: definition.key, error: error.localizedDescription))
         }
     }
-    let report = NotificationListReport(runID: runID, items: items, failures: failures)
+    let orderedItems = items.sorted { left, right in
+        let leftSenderOrder = SenderRegistry.all.firstIndex { $0.key == left.sender } ?? Int.max
+        let rightSenderOrder = SenderRegistry.all.firstIndex { $0.key == right.sender } ?? Int.max
+        if leftSenderOrder != rightSenderOrder { return leftSenderOrder < rightSenderOrder }
+        return left.identifier.localizedStandardCompare(right.identifier) == .orderedAscending
+    }
+    let groupedItems = Dictionary(grouping: orderedItems, by: \.sender)
+    func counts(_ values: [OwnedNotification]) -> NotificationCounts {
+        let delivered = values.filter { $0.state == "delivered" }.count
+        let pending = values.filter { $0.state == "pending" }.count
+        return NotificationCounts(total: values.count, delivered: delivered, pending: pending,
+                                  other: values.count - delivered - pending)
+    }
+    let senderCounts = Dictionary(uniqueKeysWithValues: definitions.map { definition in
+        (definition.key, counts(groupedItems[definition.key] ?? []))
+    })
+    let summary = NotificationListSummary(total: orderedItems.count,
+                                          delivered: orderedItems.filter { $0.state == "delivered" }.count,
+                                          pending: orderedItems.filter { $0.state == "pending" }.count,
+                                          other: orderedItems.filter { $0.state != "delivered" && $0.state != "pending" }.count,
+                                          bySender: senderCounts)
+    let report = NotificationListReport(runID: runID, summary: summary, items: orderedItems, failures: failures)
     if json {
         try writeJSON(report)
     } else {
-        print("Notifications: \(items.count) (delivered: \(items.filter { $0.state == "delivered" }.count), pending: \(items.filter { $0.state == "pending" }.count))")
-        for item in items {
+        print("Notifications: \(summary.total) total (\(summary.delivered) delivered, \(summary.pending) pending, \(summary.other) other)")
+        for definition in definitions {
+            let senderSummary = senderCounts[definition.key] ?? counts([])
+            print("  \(definition.displayName): \(senderSummary.total) total (\(senderSummary.delivered) delivered, \(senderSummary.pending) pending, \(senderSummary.other) other)")
+        }
+        for item in orderedItems {
             let label = [item.title, item.subtitle, item.body].filter { !$0.isEmpty }.joined(separator: " — ")
-            print("\(item.sender)\t\(item.state)\t\(item.identifier)\t\(label)")
+            print("\(item.senderDisplayName)\t\(item.state)\t\(item.identifier)\t\(label)")
         }
         for failure in failures { FileHandle.standardError.write(Data("sender \(failure.sender): \(failure.error)\n".utf8)) }
     }

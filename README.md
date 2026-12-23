@@ -51,6 +51,13 @@ each sender app's UserNotifications access and cannot clear other applications'
 notifications. Removal is an OS request and does not guarantee an already shown
 desktop card disappears instantly.
 
+`list` prints totals by state and sender before listing items in stable sender
+and identifier order. With `--json`, the report includes an overall `summary`,
+per-sender counts, sender display names, the item array, and any sender errors.
+The `run` text summary includes the scenario name, senders, grouping, interval,
+duration, accepted count, and manifest path; JSON mode prints the complete
+manifest.
+
 ## Current scope
 
 Milestones 0–4 provide single notifications, controlled batches, three
