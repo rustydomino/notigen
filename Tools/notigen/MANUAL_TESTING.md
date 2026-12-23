@@ -19,9 +19,9 @@ The executable is `Tools/notigen/build/notigen`. Check sender setup and
 authorization:
 
 ```sh
-Tools/notigen/build/notigen doctor
+Tools/notigen/build/notigen sender list
 Tools/notigen/build/notigen sender authorize --sender default
-Tools/notigen/build/notigen doctor --json
+Tools/notigen/build/notigen sender list --json
 ```
 
 Send a notification with Unicode and a custom request ID:
@@ -54,12 +54,12 @@ At the checkpoint, verify:
 
 ### M1 manual findings
 
-- `doctor` worked from interactive Terminal, reported bundle ID
+- The initial sender status check from interactive Terminal reported bundle ID
   `dev.notigen.sender.default`, macOS 27.3, and initially `notDetermined`.
 - No permission prompt appeared. `sender authorize --sender default` returned
   `denied` with error 1 and an instruction to enable NotiGen Default in System
-  Settings. After manual enablement, `doctor` reported `authorized` and sends
-  worked. The sender is ad hoc signed; this Mac has no valid signing identity,
+  Settings. After manual enablement, sender status reported `authorized` and
+  sends worked. The sender is ad hoc signed; this Mac has no valid signing identity,
   so stable authorization across rebuilds remains unverified.
 - The operator observed banners titled `M1 unique one` and `M1 unique two` on
   separate-ID sends. After reusing `m1-replace-001`, only one notification
@@ -73,7 +73,7 @@ At the checkpoint, verify:
 To inspect machine-readable output and usage errors:
 
 ```sh
-Tools/notigen/build/notigen doctor --json
+Tools/notigen/build/notigen sender list --json
 Tools/notigen/build/notigen send --title "JSON check" --json
 Tools/notigen/build/notigen send --title
 ```
@@ -91,7 +91,7 @@ sh Tools/notigen/check-cli.sh
 ```
 
 Because the local sender is ad hoc signed, a rebuild may change its code
-identity and reset its notification permission. Run `doctor` after rebuilding;
+identity and reset its notification permission. Run `sender list` after rebuilding;
 if it reports `denied` or `notDetermined`, check System Settings > Notifications
 and enable NotiGen Default before the batch runs.
 

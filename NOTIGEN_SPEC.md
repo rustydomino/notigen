@@ -120,7 +120,6 @@ breaking an old interface, document migration rather than silently dropping it.
 
 ```sh
 # Inspect readiness and sender permission state
-notigen doctor
 notigen sender list
 notigen sender authorize --sender default
 
@@ -270,11 +269,11 @@ feasibility probe; do not modify ShutUpMac behavior.
 
 ### Milestone 1 - Minimal reliable single-sender CLI
 
-**Implement:** Stable `notigen send`, `doctor`, `--help`, `--version`, reliable
-sender worker, authorization flow, exit/error reporting. Support title, subtitle,
-body, unique/custom request ID, optional thread, sound on/off. Make `doctor` show
-sender bundle identity, notification authorization state, OS version, app path,
-and any known setup issues. Document installation and how to set Alerts.
+**Implement:** Stable `notigen send`, sender status listing, `--help`, `--version`,
+reliable sender worker, authorization flow, exit/error reporting. Support title, subtitle,
+body, unique/custom request ID, optional thread, sound on/off. Make
+`sender list` show each sender's bundle identity and notification authorization
+state. Document installation and how to set Alerts.
 
 **Automated checks:** Argument validation; empty/Unicode content; IDs and threads;
 serialization; error mapping; deterministic output; malformed CLI invocations.
@@ -424,7 +423,7 @@ where supported by available hardware/toolchain.
 **Manual checkpoint M6:**
 
 - [ ] Test from a clean checkout / fresh install path in an interactive session.
-- [ ] Confirm `notigen doctor`, a single notification, a 20-item batch,
+- [ ] Confirm `notigen sender list`, a single notification, a 20-item batch,
       multi-sender operation, scenario replay, and scoped cleanup.
 - [ ] Verify removing NotiGen does not remove or modify ShutUpMac or Notilog data.
 - [ ] Verify ShutUpMac still builds/works as before, including its existing test

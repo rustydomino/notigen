@@ -72,7 +72,6 @@ private func usage() -> String {
     NotiGen \(version)
 
     Usage:
-      notigen doctor [--json]
       notigen sender list [--json]
       notigen sender authorize --sender KEY [--json]
       notigen send [--sender KEY] [--title TEXT] [--subtitle TEXT] [--body TEXT]
@@ -571,9 +570,6 @@ private func run(_ rawArgs: [String]) -> Int32 {
         }
         let response: WorkerResponse
         switch args[0] {
-        case "doctor":
-            guard args.count == 1 else { throw CLIError(ExitCode.invalidUsage, "doctor does not accept positional arguments") }
-            response = try callWorker(WorkerRequest(operation: .status))
         case "sender":
             guard args.count >= 2 else { throw CLIError(ExitCode.invalidUsage, "expected 'sender list' or 'sender authorize --sender KEY'") }
             if args[1] == "list" {

@@ -25,6 +25,7 @@ expect_usage_error() {
 }
 
 expect_usage_error 2 unknown-command
+expect_usage_error 2 doctor
 expect_usage_error 2 send --title
 expect_usage_error 2 send --sender unknown --title Test
 expect_usage_error 2 send --title '' --subtitle '' --body ''

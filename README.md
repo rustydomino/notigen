@@ -18,7 +18,6 @@ Check sender identities and authorization:
 
 ```sh
 Tools/notigen/build/notigen sender list
-Tools/notigen/build/notigen doctor
 Tools/notigen/build/notigen sender authorize --sender default
 ```
 
