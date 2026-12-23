@@ -173,3 +173,61 @@ per-item worker app launch/return time; the manifest records actual timing. The
 operator reports that with Persistent desktop notifications and grouping Off,
 notifications appear individually and remain on the desktop. Exact visible
 item counts for the 20/50 runs were not separately reported.
+
+## M3 mixed sender manual test
+
+Build all three sender apps and inspect their current authorization states:
+
+```sh
+sh Tools/notigen/build.sh
+Tools/notigen/build/notigen sender list
+```
+
+Authorization is independent per app. Enable NotiGen Default, NotiGen Mail,
+and NotiGen Chat in System Settings > Notifications as needed. Then run a
+12-item batch with round-robin sender routing:
+
+```sh
+Tools/notigen/build/notigen batch --count 12 --interval-ms 100 \
+  --senders default,mail,chat --grouping unique --prefix "M3 mixed"
+```
+
+Verify each sender name appears in the notification subtitle, each sender's
+authorization is diagnosed independently, and the manifest attributes each
+item to the expected sender and bundle ID. Set grouping Off for each sender to
+inspect the items individually. Rebuild and run `sender list` again to check
+that the three app identities remain stable. The local apps are ad hoc signed;
+macOS may require authorization to be enabled again after rebuilding.
+
+To verify that shared threads do not cross sender apps, temporarily set
+Notification grouping to Automatic for all three senders, clear the earlier M3
+notifications, and run:
+
+```sh
+Tools/notigen/build/notigen batch --count 12 --interval-ms 100 \
+  --senders default,mail,chat --grouping shared \
+  --thread m3-cross-sender-stack --prefix "M3 shared thread"
+```
+
+The expected result is three sender-specific stacks with four notifications
+each. A single stack containing all three sender subtitles would indicate
+cross-sender grouping. Restore grouping Off afterward if that is the preferred
+setting for the other M3 checks.
+
+### M3 manual findings
+
+The operator confirmed that the mixed batch subtitles identify NotiGen Default,
+NotiGen Mail, and NotiGen Chat, and that notifications remain on the desktop
+with Persistent alert style. The shared-thread run formed stacks by sender app;
+the operator initially missed the stacks in the newer Notification Center
+interface, then confirmed they were present. Notification icons continued to
+look like the same macOS placeholder. The operator considers distinct icons
+unimportant for this testing app, so sender names in subtitles are the visual
+identity check for M3.
+
+The app bundles contain distinct icons, but Notification Center continues to
+show the same generic icon after rebuilding and forcing Launch Services
+registration. No supported per-sender icon-cache reset was found. Changing a
+bundle ID may create a fresh notification identity, but also resets that
+sender's authorization. The operator chose to keep the stable bundle IDs and
+accept the generic notification icons.

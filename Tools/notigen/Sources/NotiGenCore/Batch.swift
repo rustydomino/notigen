@@ -10,6 +10,7 @@ public struct BatchOptions: Codable, Sendable {
     public let count: Int
     public let intervalMilliseconds: Int
     public let sender: String
+    public let senders: [String]?
     public let grouping: BatchGrouping
     public let prefix: String
     public let thread: String?
@@ -19,6 +20,7 @@ public struct BatchOptions: Codable, Sendable {
         count: Int = 10,
         intervalMilliseconds: Int = 100,
         sender: String = "default",
+        senders: [String]? = nil,
         grouping: BatchGrouping = .unique,
         prefix: String = "Dismissal test",
         thread: String? = nil,
@@ -27,6 +29,7 @@ public struct BatchOptions: Codable, Sendable {
         self.count = count
         self.intervalMilliseconds = intervalMilliseconds
         self.sender = sender
+        self.senders = senders
         self.grouping = grouping
         self.prefix = prefix
         self.thread = thread
@@ -47,8 +50,14 @@ public struct BatchOptions: Codable, Sendable {
         guard count <= 100 || force else {
             throw CLIError(ExitCode.invalidUsage, "--count above 100 requires --force (hard limit: 1000)")
         }
-        guard sender == "default" else {
-            throw CLIError(ExitCode.invalidUsage, "only sender 'default' is available in Milestone 2")
+        if senders != nil && sender != "default" {
+            throw CLIError(ExitCode.invalidUsage, "use either --sender or --senders, not both")
+        }
+        let selectedSenders = senders ?? [sender]
+        guard !selectedSenders.isEmpty else { throw CLIError(ExitCode.invalidUsage, "--senders must contain at least one sender") }
+        for key in selectedSenders { _ = try SenderRegistry.definition(for: key) }
+        guard Set(selectedSenders).count == selectedSenders.count else {
+            throw CLIError(ExitCode.invalidUsage, "--senders must not contain duplicates")
         }
         guard !prefix.isEmpty else { throw CLIError(ExitCode.invalidUsage, "--prefix must not be empty") }
         guard prefix.count <= 200 else { throw CLIError(ExitCode.invalidUsage, "--prefix exceeds the 200-character limit") }
@@ -73,11 +82,15 @@ public struct PlannedBatchItem: Codable, Sendable {
     public let sequence: Int
     public let title: String
     public let payload: NotificationPayload
+    public let sender: String
+    public let senderBundleIdentifier: String
 
-    public init(sequence: Int, title: String, payload: NotificationPayload) {
+    public init(sequence: Int, title: String, payload: NotificationPayload, sender: String, senderBundleIdentifier: String) {
         self.sequence = sequence
         self.title = title
         self.payload = payload
+        self.sender = sender
+        self.senderBundleIdentifier = senderBundleIdentifier
     }
 }
 
@@ -90,7 +103,7 @@ public struct BatchPlan: Codable, Sendable {
         try options.validate()
         self.runID = runID
         self.options = options
-        self.items = (1...options.count).map { index in
+        self.items = try (1...options.count).map { index in
             let itemIndex = String(format: "%03d", index)
             let total = String(format: "%03d", options.count)
             let title = "\(options.prefix) \(itemIndex)/\(total)"
@@ -104,15 +117,18 @@ public struct BatchPlan: Codable, Sendable {
             case .none:
                 threadIdentifier = ""
             }
+            let selectedSenders = options.senders ?? [options.sender]
+            let sender = try SenderRegistry.definition(for: selectedSenders[(index - 1) % selectedSenders.count])
             let payload = NotificationPayload(
                 title: title,
-                subtitle: "",
+                subtitle: options.senders == nil ? "" : sender.displayName,
                 body: "Run \(runID), item \(index)",
                 identifier: identifier,
                 threadIdentifier: threadIdentifier,
                 sound: "none"
             )
-            return PlannedBatchItem(sequence: index, title: title, payload: payload)
+            return PlannedBatchItem(sequence: index, title: title, payload: payload, sender: sender.key,
+                                    senderBundleIdentifier: sender.bundleIdentifier)
         }
     }
 }
@@ -128,6 +144,8 @@ public struct BatchItemResult: Codable, Sendable {
     public let requestIdentifier: String
     public let threadIdentifier: String
     public let title: String
+    public let sender: String
+    public let senderBundleIdentifier: String
     public let submittedAtUTC: String
     public let elapsedFromStartMilliseconds: Int64
     public let requestDurationMilliseconds: Int64
@@ -139,6 +157,8 @@ public struct BatchItemResult: Codable, Sendable {
         requestIdentifier: String,
         threadIdentifier: String,
         title: String,
+        sender: String,
+        senderBundleIdentifier: String,
         submittedAtUTC: String,
         elapsedFromStartMilliseconds: Int64,
         requestDurationMilliseconds: Int64,
@@ -149,6 +169,8 @@ public struct BatchItemResult: Codable, Sendable {
         self.requestIdentifier = requestIdentifier
         self.threadIdentifier = threadIdentifier
         self.title = title
+        self.sender = sender
+        self.senderBundleIdentifier = senderBundleIdentifier
         self.submittedAtUTC = submittedAtUTC
         self.elapsedFromStartMilliseconds = elapsedFromStartMilliseconds
         self.requestDurationMilliseconds = requestDurationMilliseconds
@@ -184,6 +206,7 @@ public struct BatchManifest: Codable, Sendable {
     public let runID: String
     public let sender: String
     public let senderBundleIdentifier: String
+    public let senders: [String]
     public let grouping: BatchGrouping
     public let prefix: String
     public let requestedCount: Int
@@ -197,10 +220,11 @@ public struct BatchManifest: Codable, Sendable {
     public let items: [BatchItemResult]
 
     public init(
-        schemaVersion: Int = 1,
+        schemaVersion: Int = 2,
         runID: String,
         sender: String,
         senderBundleIdentifier: String,
+        senders: [String] = ["default"],
         grouping: BatchGrouping,
         prefix: String,
         requestedCount: Int,
@@ -217,6 +241,7 @@ public struct BatchManifest: Codable, Sendable {
         self.runID = runID
         self.sender = sender
         self.senderBundleIdentifier = senderBundleIdentifier
+        self.senders = senders
         self.grouping = grouping
         self.prefix = prefix
         self.requestedCount = requestedCount
@@ -234,7 +259,6 @@ public struct BatchManifest: Codable, Sendable {
 public enum BatchExecutor {
     public static func execute(
         plan: BatchPlan,
-        senderBundleIdentifier: String,
         utcNow: () -> String,
         monotonicNow: () -> UInt64,
         wait: (Int) -> Void,
@@ -262,6 +286,8 @@ public enum BatchExecutor {
                 requestIdentifier: item.payload.identifier,
                 threadIdentifier: item.payload.threadIdentifier,
                 title: item.title,
+                sender: item.sender,
+                senderBundleIdentifier: item.senderBundleIdentifier,
                 submittedAtUTC: apiSubmittedAt,
                 elapsedFromStartMilliseconds: milliseconds(apiSubmittedTicks &- startTicks),
                 requestDurationMilliseconds: response.requestCallbackDurationMilliseconds ?? milliseconds(itemEnd &- itemStart),
@@ -291,8 +317,9 @@ public enum BatchExecutor {
         let status: BatchRunStatus = interrupted ? .interrupted : (errors == 0 ? .completed : .partial)
         return BatchManifest(
             runID: plan.runID,
-            sender: plan.options.sender,
-            senderBundleIdentifier: senderBundleIdentifier,
+            sender: (plan.options.senders ?? [plan.options.sender]).first ?? plan.options.sender,
+            senderBundleIdentifier: plan.items.first?.senderBundleIdentifier ?? "",
+            senders: plan.options.senders ?? [plan.options.sender],
             grouping: plan.options.grouping,
             prefix: plan.options.prefix,
             requestedCount: plan.options.count,

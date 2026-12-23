@@ -9,6 +9,7 @@ help_output=$("$cli" --help)
 printf '%s' "$help_output" | grep -q 'notigen send'
 batch_help=$("$cli" batch --help)
 printf '%s' "$batch_help" | grep -q 'interval-ms'
+printf '%s' "$help_output" | grep -q 'senders'
 [ "$("$cli" --version)" = "0.1.0" ]
 
 expect_usage_error() {
@@ -23,7 +24,7 @@ expect_usage_error() {
 
 expect_usage_error 2 unknown-command
 expect_usage_error 2 send --title
-expect_usage_error 2 send --sender mail --title Test
+expect_usage_error 2 send --sender unknown --title Test
 expect_usage_error 2 send --title '' --subtitle '' --body ''
 expect_usage_error 2 batch --count 0
 expect_usage_error 2 batch --count 101
@@ -32,6 +33,10 @@ expect_usage_error 2 batch --interval-ms -1
 expect_usage_error 2 batch --interval-ms 86400001
 expect_usage_error 2 batch --grouping invalid
 expect_usage_error 2 batch --grouping unique --thread wrong-place
+expect_usage_error 2 batch --senders default,unknown
+expect_usage_error 2 batch --senders mail,mail
+expect_usage_error 2 batch --sender default --senders mail,chat
+expect_usage_error 2 sender authorize --sender unknown
 expect_usage_error 2 batch --count 1 --output /no/such/notigen-m2-directory/run.json
 
 json_error=$("$cli" --json not-a-command || true)

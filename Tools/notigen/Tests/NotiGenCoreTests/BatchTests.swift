@@ -52,7 +52,6 @@ private final class TestClock {
     let clock = TestClock()
     let manifest = BatchExecutor.execute(
         plan: plan,
-        senderBundleIdentifier: "dev.notigen.sender.default",
         utcNow: { "2026-12-22T12:00:00Z" },
         monotonicNow: { clock.ticks },
         wait: { milliseconds in clock.ticks += UInt64(milliseconds) * 1_000_000 },
@@ -78,7 +77,6 @@ private final class TestClock {
     var submittedSequences: [Int] = []
     let manifest = BatchExecutor.execute(
         plan: plan,
-        senderBundleIdentifier: "dev.notigen.sender.default",
         utcNow: { "2026-12-22T12:00:00.000Z" },
         monotonicNow: { clock.ticks },
         wait: { _ in waitCount += 1 },
@@ -100,7 +98,6 @@ private final class TestClock {
     var waitCount = 0
     let manifest = BatchExecutor.execute(
         plan: plan,
-        senderBundleIdentifier: "dev.notigen.sender.default",
         utcNow: { "2026-12-22T12:00:00.000Z" },
         monotonicNow: { clock.ticks },
         wait: { milliseconds in
@@ -127,7 +124,6 @@ private final class TestClock {
     var cancelled = false
     let manifest = BatchExecutor.execute(
         plan: plan,
-        senderBundleIdentifier: "dev.notigen.sender.default",
         utcNow: { "2026-12-22T12:00:00Z" },
         monotonicNow: { 0 },
         wait: { _ in },
@@ -146,7 +142,6 @@ private final class TestClock {
     let plan = try BatchPlan(options: BatchOptions(count: 1), runID: "run-json")
     let manifest = BatchExecutor.execute(
         plan: plan,
-        senderBundleIdentifier: "dev.notigen.sender.default",
         utcNow: { "2026-12-22T12:00:00Z" },
         monotonicNow: { 1_000_000 },
         wait: { _ in },
@@ -154,8 +149,53 @@ private final class TestClock {
         submit: { _ in BatchSubmission(apiAccepted: true, message: "accepted") }
     )
     let decoded = try JSONDecoder().decode(BatchManifest.self, from: JSONEncoder().encode(manifest))
-    #expect(decoded.schemaVersion == 1)
+    #expect(decoded.schemaVersion == 2)
     #expect(decoded.runID == "run-json")
     #expect(decoded.items.count == 1)
     #expect(decoded.status == .completed)
+}
+
+@Test func mixedSendersRouteRoundRobinWithoutIdentifierCollisions() throws {
+    let plan = try BatchPlan(options: BatchOptions(count: 6, senders: ["mail", "chat", "default"]), runID: "run-mixed")
+    #expect(plan.items.map(\.sender) == ["mail", "chat", "default", "mail", "chat", "default"])
+    #expect(plan.items.map { $0.payload.subtitle } == [
+        "NotiGen Mail", "NotiGen Chat", "NotiGen Default", "NotiGen Mail", "NotiGen Chat", "NotiGen Default"
+    ])
+    #expect(plan.items.map(\.senderBundleIdentifier) == [
+        "dev.notigen.sender.mail", "dev.notigen.sender.chat", "dev.notigen.sender.default",
+        "dev.notigen.sender.mail", "dev.notigen.sender.chat", "dev.notigen.sender.default"
+    ])
+    #expect(Set(plan.items.map { $0.payload.identifier }).count == 6)
+}
+
+@Test func unknownAndDuplicateSendersAreRejected() throws {
+    #expect(throws: CLIError.self) { try BatchPlan(options: BatchOptions(senders: ["other"])) }
+    #expect(throws: CLIError.self) { try BatchPlan(options: BatchOptions(senders: ["mail", "mail"])) }
+}
+
+@Test func mixedSenderResultsRetainEachRouteAndPartialFailures() throws {
+    let plan = try BatchPlan(options: BatchOptions(count: 3, senders: ["default", "mail", "chat"]), runID: "run-results")
+    let manifest = BatchExecutor.execute(
+        plan: plan,
+        utcNow: { "2026-12-22T12:00:00Z" },
+        monotonicNow: { 0 },
+        wait: { _ in },
+        isCancelled: { false },
+        submit: { item in
+            BatchSubmission(apiAccepted: item.sender != "mail", message: item.sender == "mail" ? "denied" : "accepted")
+        }
+    )
+    #expect(manifest.status == .partial)
+    #expect(manifest.acceptedCount == 2)
+    #expect(manifest.errorCount == 1)
+    #expect(manifest.items.map(\.sender) == ["default", "mail", "chat"])
+    #expect(manifest.items.map(\.senderBundleIdentifier) == [
+        "dev.notigen.sender.default", "dev.notigen.sender.mail", "dev.notigen.sender.chat"
+    ])
+    #expect(manifest.items[1].message == "denied")
+}
+
+@Test func senderRegistryHasDistinctBundleIdentifiers() {
+    #expect(SenderRegistry.all.map(\.key) == ["default", "mail", "chat"])
+    #expect(Set(SenderRegistry.all.map(\.bundleIdentifier)).count == SenderRegistry.all.count)
 }

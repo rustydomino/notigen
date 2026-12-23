@@ -80,7 +80,7 @@ final class SenderDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable
                     } else {
                         let detail = error.map { ": \($0.localizedDescription)" } ?? ""
                         self.finish(success: false,
-                                    message: "Notification authorization was not granted\(detail). Enable NotiGen Default in System Settings > Notifications.",
+                                    message: "Notification authorization was not granted\(detail). Enable \(self.displayName) in System Settings > Notifications.",
                                     authorizationStatus: self.statusName(settings.authorizationStatus),
                                     failureExitCode: ExitCode.permissionDenied)
                     }
@@ -92,7 +92,7 @@ final class SenderDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable
     private func send(_ payload: NotificationPayload, status: UNAuthorizationStatus) {
         guard isAuthorized(status) else {
             finish(success: false,
-                   message: "Notification authorization is \(statusName(status)). Enable NotiGen Default in System Settings > Notifications, then retry.",
+                   message: "Notification authorization is \(statusName(status)). Enable \(displayName) in System Settings > Notifications, then retry.",
                    authorizationStatus: statusName(status), failureExitCode: ExitCode.permissionDenied)
             return
         }
@@ -147,6 +147,10 @@ final class SenderDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable
 
     private func isAuthorized(_ status: UNAuthorizationStatus) -> Bool {
         status == .authorized || status == .provisional
+    }
+
+    private var displayName: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "NotiGen Sender"
     }
 
     private func statusName(_ status: UNAuthorizationStatus) -> String {

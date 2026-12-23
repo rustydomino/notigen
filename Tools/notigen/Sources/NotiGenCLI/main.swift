@@ -3,13 +3,18 @@ import Darwin
 import NotiGenCore
 
 private let version = "0.1.0"
-private let senderName = "NotiGen Default"
-private let senderBundleID = "dev.notigen.sender.default"
-
 private struct OutputError: Encodable {
     let success = false
     let code: Int32
     let error: String
+}
+
+private struct SenderListEntry: Encodable {
+    let key: String
+    let displayName: String
+    let bundleIdentifier: String
+    let authorizationStatus: String
+    let error: String?
 }
 
 private func usage() -> String {
@@ -18,10 +23,11 @@ private func usage() -> String {
 
     Usage:
       notigen doctor [--json]
-      notigen sender authorize --sender default [--json]
-      notigen send [--sender default] [--title TEXT] [--subtitle TEXT] [--body TEXT]
+      notigen sender list [--json]
+      notigen sender authorize --sender KEY [--json]
+      notigen send [--sender KEY] [--title TEXT] [--subtitle TEXT] [--body TEXT]
                    [--id ID] [--thread ID] [--sound none|default] [--json]
-      notigen batch [--count N] [--interval-ms N] [--sender default]
+      notigen batch [--count N] [--interval-ms N] [--sender KEY | --senders KEY,KEY,...]
                     [--grouping unique|shared|none] [--prefix TEXT] [--thread ID]
                     [--output PATH] [--force] [--json]
       notigen --help
@@ -35,7 +41,7 @@ private func usage() -> String {
 private func batchUsage() -> String {
     """
     Usage:
-      notigen batch [--count N] [--interval-ms N] [--sender default]
+      notigen batch [--count N] [--interval-ms N] [--sender KEY | --senders KEY,KEY,...]
                     [--grouping unique|shared|none] [--prefix TEXT] [--thread ID]
                     [--output PATH] [--force] [--json]
 
@@ -100,17 +106,18 @@ private func emitResponse(_ response: WorkerResponse, json: Bool) {
     }
 }
 
-private func workerAppURL() throws -> URL {
+private func workerAppURL(sender key: String) throws -> URL {
+    let sender = try SenderRegistry.definition(for: key)
     let executable = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
-    let app = executable.deletingLastPathComponent().appendingPathComponent("NotiGen Default.app", isDirectory: true)
+    let app = executable.deletingLastPathComponent().appendingPathComponent(sender.appBundleName, isDirectory: true)
     guard FileManager.default.fileExists(atPath: app.appendingPathComponent("Contents/Info.plist").path) else {
         throw CLIError(ExitCode.unavailable, "sender app not found at \(app.path); rebuild with Tools/notigen/build.sh")
     }
     return app
 }
 
-private func callWorker(_ request: WorkerRequest) throws -> WorkerResponse {
-    let app = try workerAppURL()
+private func callWorker(_ request: WorkerRequest, sender: String = "default") throws -> WorkerResponse {
+    let app = try workerAppURL(sender: sender)
     let exchange = FileManager.default.temporaryDirectory
         .appendingPathComponent("notigen-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: exchange, withIntermediateDirectories: false,
@@ -179,7 +186,7 @@ private func runBatch(_ args: [String], json: Bool) throws -> Int32 {
     guard forceFlags <= 1 else { throw CLIError(ExitCode.invalidUsage, "--force may only be used once") }
     let values = args.filter { $0 != "--force" }
     let options = try parseOptions(values, allowed: [
-        "--count", "--interval-ms", "--sender", "--grouping", "--prefix", "--thread", "--output"
+        "--count", "--interval-ms", "--sender", "--senders", "--grouping", "--prefix", "--thread", "--output"
     ])
     func integer(_ key: String, default defaultValue: Int) throws -> Int {
         guard let value = options[key] else { return defaultValue }
@@ -195,10 +202,21 @@ private func runBatch(_ args: [String], json: Bool) throws -> Int32 {
     case "none": grouping = .none
     default: throw CLIError(ExitCode.invalidUsage, "--grouping must be unique, shared, or none")
     }
+    let selectedSenders = try options["--senders"].map { value -> [String] in
+        let keys = value.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+        guard keys.allSatisfy({ !$0.isEmpty }) else {
+            throw CLIError(ExitCode.invalidUsage, "--senders must be a comma-separated list of sender keys")
+        }
+        return keys
+    }
+    if options["--sender"] != nil && options["--senders"] != nil {
+        throw CLIError(ExitCode.invalidUsage, "use either --sender or --senders, not both")
+    }
     let batchOptions = BatchOptions(
         count: try integer("--count", default: 10),
         intervalMilliseconds: try integer("--interval-ms", default: 100),
         sender: options["--sender"] ?? "default",
+        senders: selectedSenders,
         grouping: grouping,
         prefix: options["--prefix"] ?? "Dismissal test",
         thread: options["--thread"],
@@ -211,7 +229,6 @@ private func runBatch(_ args: [String], json: Bool) throws -> Int32 {
 
     let manifest = BatchExecutor.execute(
         plan: plan,
-        senderBundleIdentifier: senderBundleID,
         utcNow: timestampUTC,
         monotonicNow: { DispatchTime.now().uptimeNanoseconds },
         wait: { interval in
@@ -223,7 +240,7 @@ private func runBatch(_ args: [String], json: Bool) throws -> Int32 {
         isCancelled: cancellation.isCancelled,
         submit: { item in
             do {
-                let result = try callWorker(WorkerRequest(operation: .send, payload: item.payload))
+                let result = try callWorker(WorkerRequest(operation: .send, payload: item.payload), sender: item.sender)
                 return BatchSubmission(
                     apiAccepted: result.apiAccepted ?? result.success,
                     message: result.message,
@@ -325,21 +342,40 @@ private func run(_ rawArgs: [String]) -> Int32 {
             guard args.count == 1 else { throw CLIError(ExitCode.invalidUsage, "doctor does not accept positional arguments") }
             response = try callWorker(WorkerRequest(operation: .status))
         case "sender":
-            guard args.count >= 2, args[1] == "authorize" else {
-                throw CLIError(ExitCode.invalidUsage, "expected 'sender authorize --sender default'")
+            guard args.count >= 2 else { throw CLIError(ExitCode.invalidUsage, "expected 'sender list' or 'sender authorize --sender KEY'") }
+            if args[1] == "list" {
+                guard args.count == 2 else { throw CLIError(ExitCode.invalidUsage, "sender list does not accept options") }
+                var entries: [SenderListEntry] = []
+                for definition in SenderRegistry.all {
+                    do {
+                        let result = try callWorker(WorkerRequest(operation: .status), sender: definition.key)
+                        entries.append(SenderListEntry(key: definition.key, displayName: result.appName,
+                                                       bundleIdentifier: result.bundleIdentifier,
+                                                       authorizationStatus: result.authorizationStatus, error: nil))
+                    } catch let error as CLIError {
+                        entries.append(SenderListEntry(key: definition.key, displayName: definition.displayName,
+                                                       bundleIdentifier: definition.bundleIdentifier,
+                                                       authorizationStatus: "unavailable", error: error.message))
+                    }
+                }
+                if json {
+                    let encoder = JSONEncoder()
+                    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                    if let data = try? encoder.encode(entries) { FileHandle.standardOutput.write(data); FileHandle.standardOutput.write(Data("\n".utf8)) }
+                } else {
+                    for entry in entries { print("\(entry.key)\t\(entry.displayName)\t\(entry.bundleIdentifier)\t\(entry.authorizationStatus)") }
+                }
+                return ExitCode.success
             }
+            guard args[1] == "authorize" else { throw CLIError(ExitCode.invalidUsage, "expected 'sender list' or 'sender authorize --sender KEY'") }
             let options = try parseOptions(Array(args.dropFirst(2)), allowed: ["--sender"])
-            guard options["--sender"] == "default" else {
-                throw CLIError(ExitCode.invalidUsage, "--sender must be 'default'")
-            }
-            response = try callWorker(WorkerRequest(operation: .authorize))
+            guard let sender = options["--sender"] else { throw CLIError(ExitCode.invalidUsage, "sender authorize requires --sender KEY") }
+            response = try callWorker(WorkerRequest(operation: .authorize), sender: sender)
         case "send":
             let options = try parseOptions(Array(args.dropFirst()), allowed: [
                 "--sender", "--title", "--subtitle", "--body", "--id", "--thread", "--sound"
             ])
-            if let sender = options["--sender"], sender != "default" {
-                throw CLIError(ExitCode.invalidUsage, "only sender 'default' is available in Milestone 1")
-            }
+            let sender = try SenderRegistry.definition(for: options["--sender"] ?? "default").key
             let title = try validatedText(options["--title"], name: "title", maxLength: 256)
             let subtitle = try validatedText(options["--subtitle"], name: "subtitle", maxLength: 256)
             let body = try validatedText(options["--body"], name: "body", maxLength: 4096)
@@ -355,7 +391,7 @@ private func run(_ rawArgs: [String]) -> Int32 {
             }
             let payload = NotificationPayload(title: title, subtitle: subtitle, body: body,
                                               identifier: id, threadIdentifier: thread, sound: sound)
-            response = try callWorker(WorkerRequest(operation: .send, payload: payload))
+            response = try callWorker(WorkerRequest(operation: .send, payload: payload), sender: sender)
         default:
             throw CLIError(ExitCode.invalidUsage, "unknown command '\(args[0])'; use --help")
         }
