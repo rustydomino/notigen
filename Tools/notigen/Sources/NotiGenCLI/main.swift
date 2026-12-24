@@ -391,30 +391,39 @@ private func timestampUTC() -> String {
     return formatter.string(from: Date())
 }
 
-private final class ManifestOutputReservation {
+private final class ManifestOutputLock {
     let url: URL
-    private let device: dev_t
-    private let inode: ino_t
-    private var published = false
+    private var descriptor: Int32
 
     init(url: URL) throws {
         self.url = url
-        let descriptor = open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(0o600))
+        var pathHash: UInt64 = 14_695_981_039_346_656_037
+        for byte in url.path.utf8 {
+            pathHash ^= UInt64(byte)
+            pathHash = pathHash &* 1_099_511_628_211
+        }
+        let lockURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notigen-manifest-\(String(pathHash, radix: 16)).lock")
+        let descriptor = open(lockURL.path, O_RDWR | O_CREAT | O_NOFOLLOW, mode_t(0o600))
         guard descriptor >= 0 else {
-            if errno == EEXIST {
-                throw CLIError(ExitCode.invalidUsage, "manifest output already exists: \(url.path)")
-            }
-            throw CLIError(ExitCode.invalidUsage, "could not reserve manifest output at \(url.path): \(String(cString: strerror(errno)))")
+            throw CLIError(ExitCode.invalidUsage, "could not lock manifest output at \(url.path): \(String(cString: strerror(errno)))")
         }
-        var information = stat()
-        guard fstat(descriptor, &information) == 0 else {
-            let message = String(cString: strerror(errno))
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            let lockError = errno
             _ = close(descriptor)
-            throw CLIError(ExitCode.internalError, "could not inspect manifest reservation: \(message)")
+            if lockError == EWOULDBLOCK || lockError == EAGAIN {
+                throw CLIError(ExitCode.invalidUsage, "another batch is already using this manifest output path: \(url.path)")
+            }
+            throw CLIError(ExitCode.invalidUsage, "could not lock manifest output at \(url.path): \(String(cString: strerror(lockError)))")
         }
-        _ = close(descriptor)
-        device = information.st_dev
-        inode = information.st_ino
+        do {
+            try ensureManifestOutputIsAbsent(url)
+        } catch {
+            _ = flock(descriptor, LOCK_UN)
+            _ = close(descriptor)
+            throw error
+        }
+        self.descriptor = descriptor
     }
 
     func publish(_ data: Data) throws {
@@ -430,48 +439,37 @@ private final class ManifestOutputReservation {
         }
 
         do {
-            let handle = try FileHandle(forWritingTo: temporaryURL)
+            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
             try handle.write(contentsOf: data)
             try handle.synchronize()
-            try handle.close()
         } catch {
             throw CLIError(ExitCode.internalError, "could not write temporary manifest: \(error.localizedDescription)")
         }
 
-        guard reservationIsStillAtDestination() else {
-            throw CLIError(ExitCode.internalError, "manifest reservation changed during the batch; refusing to replace \(url.path)")
-        }
-        guard unlink(url.path) == 0 else {
-            throw CLIError(ExitCode.internalError, "could not release manifest reservation: \(String(cString: strerror(errno)))")
-        }
         guard link(temporaryURL.path, url.path) == 0 else {
+            if errno == EEXIST {
+                throw CLIError(ExitCode.internalError, "manifest output appeared during the batch; refusing to overwrite it: \(url.path)")
+            }
             throw CLIError(ExitCode.internalError, "could not publish manifest without replacing an existing file: \(String(cString: strerror(errno)))")
         }
-        published = true
     }
 
-    func removeReservationIfOwned() {
-        guard !published, reservationIsStillAtDestination() else { return }
-        _ = unlink(url.path)
+    func release() {
+        guard descriptor >= 0 else { return }
+        _ = flock(descriptor, LOCK_UN)
+        _ = close(descriptor)
+        descriptor = -1
     }
 
-    deinit { removeReservationIfOwned() }
-
-    private func reservationIsStillAtDestination() -> Bool {
-        var information = stat()
-        guard lstat(url.path, &information) == 0 else { return false }
-        return information.st_dev == device && information.st_ino == inode
-    }
+    deinit { release() }
 }
 
 private func batchOutputURL(path: String?, runID: String) throws -> URL {
     let requestedPath = path ?? "notigen-run-\(runID).json"
     let currentDirectory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
     let url = URL(fileURLWithPath: requestedPath, relativeTo: currentDirectory).standardizedFileURL
+    try ensureManifestOutputIsAbsent(url)
     var isDirectory: ObjCBool = false
-    if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) {
-        throw CLIError(ExitCode.invalidUsage, "manifest output already exists: \(url.path)")
-    }
     let parent = url.deletingLastPathComponent()
     guard FileManager.default.fileExists(atPath: parent.path, isDirectory: &isDirectory),
           isDirectory.boolValue,
@@ -479,6 +477,16 @@ private func batchOutputURL(path: String?, runID: String) throws -> URL {
         throw CLIError(ExitCode.invalidUsage, "manifest output directory does not exist or is not writable: \(parent.path)")
     }
     return url
+}
+
+private func ensureManifestOutputIsAbsent(_ url: URL) throws {
+    var information = stat()
+    if lstat(url.path, &information) == 0 {
+        throw CLIError(ExitCode.invalidUsage, "manifest output already exists: \(url.path)")
+    }
+    guard errno == ENOENT else {
+        throw CLIError(ExitCode.invalidUsage, "could not inspect manifest output at \(url.path): \(String(cString: strerror(errno)))")
+    }
 }
 
 private func encodeManifest(_ manifest: BatchManifest) throws -> Data {
@@ -489,8 +497,8 @@ private func encodeManifest(_ manifest: BatchManifest) throws -> Data {
 
 private func executeBatch(plan: BatchPlan, outputPath: String?, json: Bool) throws -> Int32 {
     let outputURL = try batchOutputURL(path: outputPath, runID: plan.runID)
-    let outputReservation = try ManifestOutputReservation(url: outputURL)
-    defer { outputReservation.removeReservationIfOwned() }
+    let outputLock = try ManifestOutputLock(url: outputURL)
+    defer { outputLock.release() }
     let manifest = BatchExecutor.execute(
         plan: plan,
         utcNow: timestampUTC,
@@ -519,7 +527,7 @@ private func executeBatch(plan: BatchPlan, outputPath: String?, json: Bool) thro
 
     let manifestData = try encodeManifest(manifest)
     do {
-        try outputReservation.publish(manifestData)
+        try outputLock.publish(manifestData)
     } catch {
         if json {
             writeJSONData(manifestData)

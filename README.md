@@ -51,8 +51,11 @@ JSON escapes.
 Batch runs write a JSON manifest named `notigen-run-<run-id>.json` in the
 current directory. Use `--output PATH` to choose another new path. Counts over
 100 need `--force`; the hard limit is 1000.
-NotiGen reserves the output path before sending notifications and refuses to
-replace a path created by another process while the batch is running.
+NotiGen rejects an existing output path before sending notifications. It holds
+a sidecar OS lock for that path while the batch runs; if a different process
+creates the output path during the batch, publication fails rather than
+replacing that file. The lock is released automatically if NotiGen exits or
+crashes, and its small sidecar file can be reused later.
 
 `run` reads strict schema-versioned JSON. Scenario templates support `{index}`,
 `{index:03}`, `{count}`, `{count:03}`, `{run_id}`, and `{sender}`. A saved
