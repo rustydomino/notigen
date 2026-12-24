@@ -38,6 +38,12 @@ Tools/notigen/build/notigen clear --run <run-id>
 For `--sender`, use `fakeapp`, `fakemail`, or `fakechat`. These are synthetic
 NotiGen test senders, not real desktop, mail, or chat apps.
 
+Notification titles and subtitles are limited to 128 characters each; bodies
+are limited to 1,024 characters. NotiGen removes terminal control and text
+direction controls from notification text. Line breaks and tabs become spaces.
+The same limits and cleanup apply to direct sends, batches, and scenario
+templates. `list` sanitizes stored notification text before displaying it.
+
 Batch runs write a JSON manifest named `notigen-run-<run-id>.json` in the
 current directory. Use `--output PATH` to choose another new path. Counts over
 100 need `--force`; the hard limit is 1000.

@@ -103,6 +103,8 @@ private func usage() -> String {
     Sender operations time out after 60 seconds; sends time out after 120 seconds
     to allow time for a first-run permission prompt. Press Ctrl+C to interrupt an
     active operation. An interrupted batch writes its partial manifest and exits 5.
+    Notification text removes terminal and direction-changing controls. Titles
+    and subtitles are limited to 128 characters; bodies to 1024 characters.
     """
 }
 
@@ -486,8 +488,10 @@ private func runList(_ args: [String], json: Bool) throws -> Int32 {
                 if let runID, !record.identifier.hasPrefix("notigen.\(runID).") { continue }
                 items.append(OwnedNotification(sender: SenderRegistry.userFacingKey(for: definition.key), senderDisplayName: definition.displayName,
                                                bundleIdentifier: definition.bundleIdentifier,
-                                               identifier: record.identifier, state: record.state, title: record.title,
-                                               subtitle: record.subtitle, body: record.body,
+                                               identifier: record.identifier, state: record.state,
+                                               title: NotificationTextPolicy.sanitize(record.title),
+                                               subtitle: NotificationTextPolicy.sanitize(record.subtitle),
+                                               body: NotificationTextPolicy.sanitize(record.body),
                                                threadIdentifier: record.threadIdentifier))
             }
         } catch let error as CLIError {
@@ -671,6 +675,14 @@ private func validatedText(_ value: String?, name: String, maxLength: Int) throw
     return text
 }
 
+private func validatedNotificationText(_ value: String?, name: String, maxLength: Int) throws -> String {
+    let text = NotificationTextPolicy.sanitize(value ?? "")
+    guard text.count <= maxLength else {
+        throw CLIError(ExitCode.invalidUsage, "\(name) exceeds the \(maxLength)-character limit")
+    }
+    return text
+}
+
 private func cliSenderDefinition(_ sender: String) throws -> SenderDefinition {
     guard ["fakeapp", "fakemail", "fakechat"].contains(sender) else {
         throw CLIError(ExitCode.invalidUsage, "unknown sender '\(sender)'; choose fakeapp, fakemail, or fakechat")
@@ -755,9 +767,12 @@ private func run(_ rawArgs: [String]) -> Int32 {
                 "--sender", "--title", "--subtitle", "--body", "--id", "--thread", "--sound"
             ])
             let sender = try cliSenderDefinition(options["--sender"] ?? "fakeapp").key
-            let title = try validatedText(options["--title"], name: "title", maxLength: 256)
-            let subtitle = try validatedText(options["--subtitle"], name: "subtitle", maxLength: 256)
-            let body = try validatedText(options["--body"], name: "body", maxLength: 4096)
+            let title = try validatedNotificationText(options["--title"], name: "title",
+                                                      maxLength: NotificationTextPolicy.titleLimit)
+            let subtitle = try validatedNotificationText(options["--subtitle"], name: "subtitle",
+                                                         maxLength: NotificationTextPolicy.subtitleLimit)
+            let body = try validatedNotificationText(options["--body"], name: "body",
+                                                     maxLength: NotificationTextPolicy.bodyLimit)
             guard !title.isEmpty || !subtitle.isEmpty || !body.isEmpty else {
                 throw CLIError(ExitCode.invalidUsage, "provide at least one non-empty field: --title, --subtitle, or --body")
             }

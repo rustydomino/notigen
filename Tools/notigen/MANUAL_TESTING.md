@@ -43,6 +43,12 @@ Tools/notigen/build/notigen send --sender fakeapp \
   --id m1-manual-001 --thread m1-manual --sound none
 ```
 
+Notification titles and subtitles are limited to 128 characters each, and
+bodies to 1,024 characters. Terminal control and text direction controls are
+removed from titles, subtitles, and bodies; tabs and line breaks become spaces.
+The policy also applies to batch prefixes and scenario templates, and `list`
+sanitizes notification text before printing it.
+
 Send two separate IDs, then try a replacement by reusing one ID:
 
 ```sh

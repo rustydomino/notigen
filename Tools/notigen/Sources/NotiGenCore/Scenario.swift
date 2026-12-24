@@ -6,9 +6,9 @@ public struct NotificationTemplates: Codable, Sendable, Equatable {
     public let body: String
 
     public init(title: String, subtitle: String, body: String) {
-        self.title = title
-        self.subtitle = subtitle
-        self.body = body
+        self.title = NotificationTextPolicy.sanitize(title)
+        self.subtitle = NotificationTextPolicy.sanitize(subtitle)
+        self.body = NotificationTextPolicy.sanitize(body)
     }
 }
 
@@ -42,7 +42,7 @@ public struct ScenarioDefinition: Codable, Sendable, Equatable {
         bodyTemplate: String
     ) throws {
         self.schemaVersion = schemaVersion
-        self.name = name
+        self.name = NotificationTextPolicy.sanitize(name)
         self.count = count
         self.intervalMilliseconds = intervalMilliseconds
         self.senders = senders
@@ -54,7 +54,7 @@ public struct ScenarioDefinition: Codable, Sendable, Equatable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
-        name = try container.decode(String.self, forKey: .name)
+        name = NotificationTextPolicy.sanitize(try container.decode(String.self, forKey: .name))
         count = try container.decode(Int.self, forKey: .count)
         intervalMilliseconds = try container.decode(Int.self, forKey: .intervalMilliseconds)
         senders = try container.decode([String].self, forKey: .senders)
@@ -128,9 +128,9 @@ public struct ScenarioDefinition: Codable, Sendable, Equatable {
             throw CLIError(ExitCode.invalidUsage, "scenario must provide at least one non-empty notification template")
         }
         for (field, template, maximum) in [
-            ("title_template", templates.title, 256),
-            ("subtitle_template", templates.subtitle, 256),
-            ("body_template", templates.body, 4096)
+            ("title_template", templates.title, NotificationTextPolicy.titleLimit),
+            ("subtitle_template", templates.subtitle, NotificationTextPolicy.subtitleLimit),
+            ("body_template", templates.body, NotificationTextPolicy.bodyLimit)
         ] {
             guard template.count <= maximum, !template.unicodeScalars.contains(where: { $0.value == 0 }) else {
                 throw CLIError(ExitCode.invalidUsage, "scenario \(field) exceeds its \(maximum)-character limit or contains NUL")

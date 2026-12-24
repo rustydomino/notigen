@@ -33,7 +33,7 @@ public struct BatchOptions: Codable, Sendable {
         self.sender = sender
         self.senders = senders
         self.grouping = grouping
-        self.prefix = prefix
+        self.prefix = NotificationTextPolicy.sanitize(prefix)
         self.thread = thread
         self.force = force
         self.templates = templates
@@ -63,7 +63,9 @@ public struct BatchOptions: Codable, Sendable {
             throw CLIError(ExitCode.invalidUsage, "--senders must not contain duplicates")
         }
         guard !prefix.isEmpty else { throw CLIError(ExitCode.invalidUsage, "--prefix must not be empty") }
-        guard prefix.count <= 200 else { throw CLIError(ExitCode.invalidUsage, "--prefix exceeds the 200-character limit") }
+        guard prefix.count <= NotificationTextPolicy.batchPrefixLimit else {
+            throw CLIError(ExitCode.invalidUsage, "--prefix exceeds the \(NotificationTextPolicy.batchPrefixLimit)-character limit")
+        }
         guard !prefix.unicodeScalars.contains(where: { $0.value == 0 }) else {
             throw CLIError(ExitCode.invalidUsage, "--prefix must not contain a NUL character")
         }
@@ -136,24 +138,26 @@ public struct BatchPlan: Codable, Sendable {
                 subtitle = options.senders == nil ? "" : sender.displayName
                 body = "Run \(runID), item \(index)"
             }
-            guard title.count <= 256, subtitle.count <= 256, body.count <= 4096 else {
+            let safeTitle = NotificationTextPolicy.sanitize(title)
+            let safeSubtitle = NotificationTextPolicy.sanitize(subtitle)
+            let safeBody = NotificationTextPolicy.sanitize(body)
+            guard safeTitle.count <= NotificationTextPolicy.titleLimit,
+                  safeSubtitle.count <= NotificationTextPolicy.subtitleLimit,
+                  safeBody.count <= NotificationTextPolicy.bodyLimit else {
                 throw CLIError(ExitCode.invalidUsage, "expanded scenario content exceeds notification field limits at item \(index)")
             }
-            guard ![title, subtitle, body].allSatisfy(\.isEmpty) else {
+            guard ![safeTitle, safeSubtitle, safeBody].allSatisfy(\.isEmpty) else {
                 throw CLIError(ExitCode.invalidUsage, "scenario item \(index) has no visible notification content")
             }
-            guard ![title, subtitle, body].contains(where: { $0.unicodeScalars.contains(where: { $0.value == 0 }) }) else {
-                throw CLIError(ExitCode.invalidUsage, "expanded scenario content contains NUL at item \(index)")
-            }
             let payload = NotificationPayload(
-                title: title,
-                subtitle: subtitle,
-                body: body,
+                title: safeTitle,
+                subtitle: safeSubtitle,
+                body: safeBody,
                 identifier: identifier,
                 threadIdentifier: threadIdentifier,
                 sound: "none"
             )
-            return PlannedBatchItem(sequence: index, title: title, payload: payload, sender: selectedSender,
+            return PlannedBatchItem(sequence: index, title: safeTitle, payload: payload, sender: selectedSender,
                                     senderBundleIdentifier: sender.bundleIdentifier)
         }
     }
