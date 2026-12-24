@@ -298,16 +298,23 @@ private func emitResponse(_ response: WorkerResponse, json: Bool) {
 
 private func workerAppURL(sender key: String) throws -> URL {
     let sender = try SenderRegistry.definition(for: key)
-    let executable = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.resolvingSymlinksInPath()
-    let executableDirectory = executable.deletingLastPathComponent()
-    let candidates = [
-        executableDirectory.appendingPathComponent(sender.appBundleName, isDirectory: true),
-        executableDirectory.deletingLastPathComponent()
+    let executableURLs = [URL(fileURLWithPath: CommandLine.arguments[0]), Bundle.main.executableURL]
+        .compactMap { $0 }
+        .flatMap { [$0.standardizedFileURL, $0.standardizedFileURL.resolvingSymlinksInPath()] }
+    var candidates: [URL] = []
+    for executable in executableURLs {
+        let executableDirectory = executable.deletingLastPathComponent()
+        candidates.append(executableDirectory.appendingPathComponent(sender.appBundleName, isDirectory: true))
+        candidates.append(executableDirectory.appendingPathComponent("Helpers", isDirectory: true)
+            .appendingPathComponent(sender.appBundleName, isDirectory: true))
+        candidates.append(executableDirectory.deletingLastPathComponent()
             .appendingPathComponent("Helpers", isDirectory: true)
-            .appendingPathComponent(sender.appBundleName, isDirectory: true),
-        executableDirectory.appendingPathComponent(".notigen/senders", isDirectory: true)
-            .appendingPathComponent(sender.appBundleName, isDirectory: true)
-    ]
+            .appendingPathComponent(sender.appBundleName, isDirectory: true))
+        candidates.append(executableDirectory.appendingPathComponent(".notigen/senders", isDirectory: true)
+            .appendingPathComponent(sender.appBundleName, isDirectory: true))
+    }
+    candidates.append(Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers", isDirectory: true)
+        .appendingPathComponent(sender.appBundleName, isDirectory: true))
     if let app = candidates.first(where: {
         FileManager.default.fileExists(atPath: $0.appendingPathComponent("Contents/Info.plist").path)
     }) {
