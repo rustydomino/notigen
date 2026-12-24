@@ -143,4 +143,5 @@ public enum ExitCode {
     public static let unavailable: Int32 = 4
     public static let partialBatch: Int32 = 5
     public static let internalError: Int32 = 6
+    public static let cancelled: Int32 = 130
 }

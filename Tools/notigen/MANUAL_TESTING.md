@@ -133,6 +133,11 @@ manifest to compare request IDs, thread IDs, actual API submission timestamps,
 accepted counts, and itemized errors. It does not report visible banner counts.
 The `--output PATH` option selects a different, not-yet-existing file path.
 
+Sender operations time out after 60 seconds. Sends get 120 seconds so a user
+can respond to a first-run macOS permission prompt. Press Control-C to interrupt
+an active sender operation. A single operation exits with code 130. An
+interrupted batch writes a partial manifest and exits with code 5.
+
 For the M2 acceptance check on macOS 27, open System Settings > Notifications >
 NotiGen Default. Set Alert Style to Desktop and the notification style to
 Persistent if desktop items should remain until dismissed. Set Notification
@@ -295,6 +300,8 @@ Tools/notigen/build/notigen run Tools/notigen/Scenarios/m4-mixed-unique.json \
 ```
 
 Verify the manifest exists and contains submitted items/status after interruption.
+Control-C should stop an active sender helper promptly; the current request may
+be recorded as an item error if interruption happens while it is being sent.
 Dismiss one notification manually and confirm a later `list --run` no longer
 reports it. `clear` asks each owning sender app to remove its own delivered and
 pending requests through UserNotifications. It does not operate on ShutUpMac's

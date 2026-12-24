@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Darwin
 import NotiGenCore
@@ -99,6 +100,9 @@ private func usage() -> String {
     Status is read-only. A sender's first send requests notification permission
     if macOS reports that authorization has not yet been determined. Status exits
     with code 4 if a sender cannot be queried; denied permission is reported normally.
+    Sender operations time out after 60 seconds; sends time out after 120 seconds
+    to allow time for a first-run permission prompt. Press Ctrl+C to interrupt an
+    active operation. An interrupted batch writes its partial manifest and exits 5.
     """
 }
 
@@ -219,6 +223,10 @@ private final class BatchCancellation: @unchecked Sendable {
     }
 }
 
+private let commandCancellation = BatchCancellation()
+private let workerTimeoutSeconds = 60
+private let sendTimeoutSeconds = 120
+
 private func emitError(_ error: CLIError, json: Bool) {
     if json, let data = try? JSONEncoder().encode(OutputError(code: error.exitCode, error: error.message)),
        let text = String(data: data, encoding: .utf8) {
@@ -258,13 +266,37 @@ private func workerAppURL(sender key: String) throws -> URL {
     return app
 }
 
+private func runningSenderApps(bundleIdentifier: String, excluding processIDs: Set<pid_t>) -> [NSRunningApplication] {
+    NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
+        .filter { !processIDs.contains($0.processIdentifier) }
+}
+
+private func stopWorker(_ process: Process, sender: SenderDefinition, previousProcessIDs: Set<pid_t>) -> Bool {
+    for app in runningSenderApps(bundleIdentifier: sender.bundleIdentifier, excluding: previousProcessIDs) {
+        _ = app.forceTerminate()
+    }
+    if process.isRunning { process.terminate() }
+
+    let deadline = DispatchTime.now().uptimeNanoseconds + 2_000_000_000
+    while DispatchTime.now().uptimeNanoseconds < deadline {
+        let senderIsRunning = !runningSenderApps(bundleIdentifier: sender.bundleIdentifier, excluding: previousProcessIDs).isEmpty
+        if !senderIsRunning && !process.isRunning { return true }
+        Thread.sleep(forTimeInterval: 0.05)
+    }
+    if process.isRunning { _ = kill(process.processIdentifier, SIGKILL) }
+    let senderIsRunning = !runningSenderApps(bundleIdentifier: sender.bundleIdentifier, excluding: previousProcessIDs).isEmpty
+    return !senderIsRunning && !process.isRunning
+}
+
 private func callWorker(_ request: WorkerRequest, sender: String = "default") throws -> WorkerResponse {
+    let definition = try SenderRegistry.definition(for: sender)
     let app = try workerAppURL(sender: sender)
     let exchange = FileManager.default.temporaryDirectory
         .appendingPathComponent("notigen-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: exchange, withIntermediateDirectories: false,
                                             attributes: [.posixPermissions: 0o700])
-    defer { try? FileManager.default.removeItem(at: exchange) }
+    var cleanExchange = true
+    defer { if cleanExchange { try? FileManager.default.removeItem(at: exchange) } }
 
     let requestURL = exchange.appendingPathComponent("request.json")
     let responseURL = exchange.appendingPathComponent("response.json")
@@ -274,11 +306,30 @@ private func callWorker(_ request: WorkerRequest, sender: String = "default") th
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
     process.arguments = ["-n", "-W", app.path, "--args", requestURL.path, responseURL.path]
+    let previousProcessIDs = Set(NSRunningApplication.runningApplications(withBundleIdentifier: definition.bundleIdentifier)
+        .map(\.processIdentifier))
+    let processExited = DispatchSemaphore(value: 0)
+    process.terminationHandler = { _ in processExited.signal() }
     do {
         try process.run()
-        process.waitUntilExit()
     } catch {
         throw CLIError(ExitCode.unavailable, "could not launch sender app: \(error.localizedDescription)")
+    }
+
+    let timeoutSeconds = request.operation == .send ? sendTimeoutSeconds : workerTimeoutSeconds
+    let deadline = DispatchTime.now().uptimeNanoseconds + UInt64(timeoutSeconds) * 1_000_000_000
+    while process.isRunning {
+        if commandCancellation.isCancelled() {
+            cleanExchange = stopWorker(process, sender: definition, previousProcessIDs: previousProcessIDs)
+            let cleanupNote = cleanExchange ? "" : "; temporary exchange retained at \(exchange.path) because the helper did not stop"
+            throw CLIError(ExitCode.cancelled, "cancelled waiting for sender \(definition.displayName)\(cleanupNote)")
+        }
+        if DispatchTime.now().uptimeNanoseconds >= deadline {
+            cleanExchange = stopWorker(process, sender: definition, previousProcessIDs: previousProcessIDs)
+            let cleanupNote = cleanExchange ? "" : "; temporary exchange retained at \(exchange.path) because the helper did not stop"
+            throw CLIError(ExitCode.unavailable, "sender \(definition.displayName) did not respond within \(timeoutSeconds) seconds\(cleanupNote)")
+        }
+        _ = processExited.wait(timeout: .now() + .milliseconds(100))
     }
 
     guard process.terminationStatus == 0 else {
@@ -325,19 +376,17 @@ private func encodeManifest(_ manifest: BatchManifest) throws -> Data {
 
 private func executeBatch(plan: BatchPlan, outputPath: String?, json: Bool) throws -> Int32 {
     let outputURL = try batchOutputURL(path: outputPath, runID: plan.runID)
-    let cancellation = BatchCancellation()
-    cancellation.install()
     let manifest = BatchExecutor.execute(
         plan: plan,
         utcNow: timestampUTC,
         monotonicNow: { DispatchTime.now().uptimeNanoseconds },
         wait: { interval in
             let deadline = DispatchTime.now().uptimeNanoseconds + UInt64(interval) * 1_000_000
-            while DispatchTime.now().uptimeNanoseconds < deadline && !cancellation.isCancelled() {
+            while DispatchTime.now().uptimeNanoseconds < deadline && !commandCancellation.isCancelled() {
                 Thread.sleep(forTimeInterval: 0.01)
             }
         },
-        isCancelled: cancellation.isCancelled,
+        isCancelled: commandCancellation.isCancelled,
         submit: { item in
             do {
                 let result = try callWorker(WorkerRequest(operation: .send, payload: item.payload), sender: item.sender)
@@ -442,6 +491,7 @@ private func runList(_ args: [String], json: Bool) throws -> Int32 {
                                                threadIdentifier: record.threadIdentifier))
             }
         } catch let error as CLIError {
+            if error.exitCode == ExitCode.cancelled { throw error }
             failures.append(OperationFailure(sender: SenderRegistry.userFacingKey(for: definition.key), error: error.message))
         } catch {
             failures.append(OperationFailure(sender: SenderRegistry.userFacingKey(for: definition.key), error: error.localizedDescription))
@@ -522,6 +572,7 @@ private func runClear(_ args: [String], json: Bool) throws -> Int32 {
                 senderResults.append(CleanupSenderResult(sender: SenderRegistry.userFacingKey(for: definition.key), requestedRemovalCount: nil))
             }
         } catch let error as CLIError {
+            if error.exitCode == ExitCode.cancelled { throw error }
             failures.append(OperationFailure(sender: SenderRegistry.userFacingKey(for: definition.key), error: error.message))
         } catch {
             failures.append(OperationFailure(sender: SenderRegistry.userFacingKey(for: definition.key), error: error.localizedDescription))
@@ -638,6 +689,7 @@ private func runStatus(json: Bool) throws -> Int32 {
                                              alertSetting: result.alertSetting, alertStyle: result.alertStyle,
                                              notificationCenterSetting: result.notificationCenterSetting, error: nil))
         } catch let error as CLIError {
+            if error.exitCode == ExitCode.cancelled { throw error }
             entries.append(SenderStatusEntry(key: SenderRegistry.userFacingKey(for: definition.key), displayName: definition.displayName,
                                              bundleIdentifier: definition.bundleIdentifier,
                                              authorizationStatus: "unavailable", alertSetting: nil,
@@ -668,6 +720,7 @@ private func run(_ rawArgs: [String]) -> Int32 {
         return ExitCode.success
     }
 
+    commandCancellation.install()
     do {
         if args[0] == "batch" {
             if Array(args.dropFirst()) == ["--help"] {
