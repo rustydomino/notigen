@@ -48,6 +48,8 @@ bodies to 1,024 characters. Terminal control and text direction controls are
 removed from titles, subtitles, and bodies; tabs and line breaks become spaces.
 The policy also applies to batch prefixes and scenario templates, and `list`
 sanitizes notification text before printing it.
+Scenario JSON files are capped at 1 MiB. The CLI enforces this limit while
+reading the file, and the scenario parser rejects oversized in-memory input too.
 
 Send two separate IDs, then try a replacement by reusing one ID:
 

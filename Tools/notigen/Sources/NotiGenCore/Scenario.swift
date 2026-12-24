@@ -13,6 +13,8 @@ public struct NotificationTemplates: Codable, Sendable, Equatable {
 }
 
 public struct ScenarioDefinition: Codable, Sendable, Equatable {
+    public static let maximumFileSizeBytes = 1_048_576
+
     public let schemaVersion: Int
     public let name: String
     public let count: Int
@@ -81,6 +83,9 @@ public struct ScenarioDefinition: Codable, Sendable, Equatable {
     }
 
     public static func parse(_ data: Data) throws -> ScenarioDefinition {
+        guard data.count <= maximumFileSizeBytes else {
+            throw CLIError(ExitCode.invalidUsage, "scenario file exceeds the 1 MiB size limit")
+        }
         let expected: Set<String> = [
             "schema_version", "name", "count", "interval_ms", "senders", "grouping",
             "title_template", "subtitle_template", "body_template"

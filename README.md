@@ -53,6 +53,8 @@ replace a path created by another process while the batch is running.
 `run` reads strict schema-versioned JSON. Scenario templates support `{index}`,
 `{index:03}`, `{count}`, `{count:03}`, `{run_id}`, and `{sender}`. A saved
 example is in [Tools/notigen/Scenarios/m4-mixed-unique.json](Tools/notigen/Scenarios/m4-mixed-unique.json).
+Scenario files are limited to 1 MiB; NotiGen enforces the limit while reading
+and again in the scenario parser.
 Run `notigen templates` to write commented sample configurations to
 `SCENARIO.json.templates` in the current directory. The generated file is not
 valid JSON; copy one configuration and remove its comments before using it with

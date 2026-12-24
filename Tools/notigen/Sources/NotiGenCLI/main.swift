@@ -105,6 +105,7 @@ private func usage() -> String {
     active operation. An interrupted batch writes its partial manifest and exits 5.
     Notification text removes terminal and direction-changing controls. Titles
     and subtitles are limited to 128 characters; bodies to 1024 characters.
+    Scenario JSON files are limited to 1 MiB.
     """
 }
 
@@ -520,13 +521,32 @@ private func runScenario(_ args: [String], json: Bool) throws -> Int32 {
     let optionArgs = Array(args.dropFirst().filter { $0 != "--force" })
     let options = try parseOptions(optionArgs, allowed: ["--output"])
     let scenarioData: Data
-    do { scenarioData = try Data(contentsOf: URL(fileURLWithPath: path)) }
+    do { scenarioData = try readScenarioData(at: URL(fileURLWithPath: path)) }
+    catch let error as CLIError { throw error }
     catch { throw CLIError(ExitCode.invalidUsage, "could not read scenario at \(path): \(error.localizedDescription)") }
     let scenario = try ScenarioDefinition.parse(scenarioData)
     for sender in scenario.senders { _ = try cliSenderDefinition(sender) }
     let batchOptions = try scenario.batchOptions(force: forceCount == 1)
     let plan = try BatchPlan(options: batchOptions, scenarioName: scenario.name)
     return try executeBatch(plan: plan, outputPath: options["--output"], json: json)
+}
+
+private func readScenarioData(at url: URL) throws -> Data {
+    let handle = try FileHandle(forReadingFrom: url)
+    defer { try? handle.close() }
+
+    let maximumBytes = ScenarioDefinition.maximumFileSizeBytes
+    var data = Data()
+    while data.count <= maximumBytes {
+        let remainingIncludingOverflowByte = maximumBytes + 1 - data.count
+        let readCount = min(64 * 1024, remainingIncludingOverflowByte)
+        guard let chunk = try handle.read(upToCount: readCount), !chunk.isEmpty else { break }
+        data.append(chunk)
+    }
+    guard data.count <= maximumBytes else {
+        throw CLIError(ExitCode.invalidUsage, "scenario file exceeds the 1 MiB size limit")
+    }
+    return data
 }
 
 private func validateRunID(_ value: String) throws -> String {
