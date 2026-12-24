@@ -50,6 +50,10 @@ The policy also applies to batch prefixes and scenario templates, and `list`
 sanitizes notification text before printing it.
 Scenario JSON files are capped at 1 MiB. The CLI enforces this limit while
 reading the file, and the scenario parser rejects oversized in-memory input too.
+Custom notification IDs reject terminal and text-direction controls. Other
+control characters echoed in terminal messages, paths, and older stored IDs
+are displayed as visible escapes. JSON output remains valid and preserves the
+original values using JSON escapes.
 
 Send two separate IDs, then try a replacement by reusing one ID:
 

@@ -43,6 +43,10 @@ are limited to 1,024 characters. NotiGen removes terminal control and text
 direction controls from notification text. Line breaks and tabs become spaces.
 The same limits and cleanup apply to direct sends, batches, and scenario
 templates. `list` sanitizes stored notification text before displaying it.
+Custom notification IDs reject terminal and text-direction controls. When paths,
+IDs from older notifications, or error details are echoed to a terminal,
+controls are shown as visible escapes; JSON output preserves their values using
+JSON escapes.
 
 Batch runs write a JSON manifest named `notigen-run-<run-id>.json` in the
 current directory. Use `--output PATH` to choose another new path. Counts over

@@ -105,6 +105,8 @@ private func usage() -> String {
     active operation. An interrupted batch writes its partial manifest and exits 5.
     Notification text removes terminal and direction-changing controls. Titles
     and subtitles are limited to 128 characters; bodies to 1024 characters.
+    Custom IDs cannot contain terminal or direction-changing controls. Values
+    echoed in terminal output show those controls as visible escape sequences.
     Scenario JSON files are limited to 1 MiB.
     """
 }
@@ -171,7 +173,7 @@ private func writeScenarioTemplates() throws -> Int32 {
     } catch {
         throw CLIError(ExitCode.internalError, "could not write scenario template at \(outputURL.path): \(error.localizedDescription)")
     }
-    print("Scenario template written to \(outputURL.path)")
+    print("Scenario template written to \(terminalSafe(outputURL.path))")
     return ExitCode.success
 }
 
@@ -231,12 +233,48 @@ private let workerTimeoutSeconds = 60
 private let sendTimeoutSeconds = 120
 
 private func emitError(_ error: CLIError, json: Bool) {
-    if json, let data = try? JSONEncoder().encode(OutputError(code: error.exitCode, error: error.message)),
-       let text = String(data: data, encoding: .utf8) {
-        FileHandle.standardOutput.write(Data((text + "\n").utf8))
+    if json, let data = try? JSONEncoder().encode(OutputError(code: error.exitCode, error: error.message)) {
+        writeJSONData(data)
     } else {
-        FileHandle.standardError.write(Data("notigen: \(error.message)\n".utf8))
+        FileHandle.standardError.write(Data("notigen: \(terminalSafe(error.message))\n".utf8))
     }
+}
+
+private func hasTerminalControl(_ scalar: Unicode.Scalar) -> Bool {
+    let value = scalar.value
+    return CharacterSet.controlCharacters.contains(scalar) || value == 0x2028 || value == 0x2029 ||
+        NotificationTextPolicy.sanitize(String(scalar)) != String(scalar)
+}
+
+private func terminalSafe(_ text: String) -> String {
+    var result = String.UnicodeScalarView()
+    for scalar in text.unicodeScalars {
+        switch scalar.value {
+        case 0x09: result.append(contentsOf: "\\t".unicodeScalars)
+        case 0x0A: result.append(contentsOf: "\\n".unicodeScalars)
+        case 0x0D: result.append(contentsOf: "\\r".unicodeScalars)
+        default:
+            if hasTerminalControl(scalar) {
+                result.append(contentsOf: String(format: "\\u{%04X}", scalar.value).unicodeScalars)
+            } else {
+                result.append(scalar)
+            }
+        }
+    }
+    return String(result)
+}
+
+private func writeJSONData(_ data: Data) {
+    let jsonText = String(decoding: data, as: UTF8.self)
+    var safeJSON = String.UnicodeScalarView()
+    for scalar in jsonText.unicodeScalars {
+        if hasTerminalControl(scalar) {
+            safeJSON.append(contentsOf: String(format: "\\u%04X", scalar.value).unicodeScalars)
+        } else {
+            safeJSON.append(scalar)
+        }
+    }
+    FileHandle.standardOutput.write(Data((String(safeJSON) + "\n").utf8))
 }
 
 private func emitResponse(_ response: WorkerResponse, json: Bool) {
@@ -244,18 +282,17 @@ private func emitResponse(_ response: WorkerResponse, json: Bool) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         if let data = try? encoder.encode(response) {
-            FileHandle.standardOutput.write(data)
-            FileHandle.standardOutput.write(Data("\n".utf8))
+            writeJSONData(data)
         }
         return
     }
-    print("Sender: \(response.appName) (\(response.bundleIdentifier))")
-    print("App: \(response.appPath)")
-    print("macOS: \(response.macOSVersion)")
-    print("Notification authorization: \(response.authorizationStatus)")
-    print(response.message)
+    print("Sender: \(terminalSafe(response.appName)) (\(terminalSafe(response.bundleIdentifier)))")
+    print("App: \(terminalSafe(response.appPath))")
+    print("macOS: \(terminalSafe(response.macOSVersion))")
+    print("Notification authorization: \(terminalSafe(response.authorizationStatus))")
+    print(terminalSafe(response.message))
     if let id = response.requestIdentifier {
-        print("Request ID: \(id)")
+        print("Request ID: \(terminalSafe(id))")
     }
 }
 
@@ -485,15 +522,13 @@ private func executeBatch(plan: BatchPlan, outputPath: String?, json: Bool) thro
         try outputReservation.publish(manifestData)
     } catch {
         if json {
-            FileHandle.standardOutput.write(manifestData)
-            FileHandle.standardOutput.write(Data("\n".utf8))
+            writeJSONData(manifestData)
         }
-        FileHandle.standardError.write(Data("notigen: could not write run manifest at \(outputURL.path): \(error.localizedDescription)\n".utf8))
+        FileHandle.standardError.write(Data("notigen: could not write run manifest at \(terminalSafe(outputURL.path)): \(terminalSafe(error.localizedDescription))\n".utf8))
         return ExitCode.internalError
     }
     if json {
-        FileHandle.standardOutput.write(manifestData)
-        FileHandle.standardOutput.write(Data("\n".utf8))
+        writeJSONData(manifestData)
     } else {
         print("Run ID: \(manifest.runID)")
         if let scenarioName = manifest.scenarioName { print("Scenario: \(scenarioName)") }
@@ -503,9 +538,9 @@ private func executeBatch(plan: BatchPlan, outputPath: String?, json: Bool) thro
         print("API accepted: \(manifest.acceptedCount)/\(manifest.requestedCount)")
         print("Item errors: \(manifest.errorCount)")
         print("Duration: \(manifest.durationMilliseconds) ms")
-        print("Manifest: \(outputURL.path)")
+        print("Manifest: \(terminalSafe(outputURL.path))")
         for item in manifest.items where !item.apiAccepted {
-            FileHandle.standardError.write(Data("item \(item.sequence) (\(item.requestIdentifier)): \(item.message)\n".utf8))
+            FileHandle.standardError.write(Data("item \(item.sequence) (\(terminalSafe(item.requestIdentifier))): \(terminalSafe(item.message))\n".utf8))
         }
     }
     return manifest.status == .completed ? ExitCode.success : ExitCode.partialBatch
@@ -561,8 +596,7 @@ private func writeJSON<T: Encodable>(_ value: T) throws {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     let data = try encoder.encode(value)
-    FileHandle.standardOutput.write(data)
-    FileHandle.standardOutput.write(Data("\n".utf8))
+    writeJSONData(data)
 }
 
 private func runList(_ args: [String], json: Bool) throws -> Int32 {
@@ -628,9 +662,9 @@ private func runList(_ args: [String], json: Bool) throws -> Int32 {
         }
         for item in orderedItems {
             let label = [item.title, item.subtitle, item.body].filter { !$0.isEmpty }.joined(separator: " — ")
-            print("\(item.senderDisplayName)\t\(item.state)\t\(item.identifier)\t\(label)")
+            print("\(terminalSafe(item.senderDisplayName))\t\(terminalSafe(item.state))\t\(terminalSafe(item.identifier))\t\(terminalSafe(label))")
         }
-        for failure in failures { FileHandle.standardError.write(Data("sender \(SenderRegistry.userFacingKey(for: failure.sender)): \(failure.error)\n".utf8)) }
+        for failure in failures { FileHandle.standardError.write(Data("sender \(terminalSafe(SenderRegistry.userFacingKey(for: failure.sender))): \(terminalSafe(failure.error))\n".utf8)) }
     }
     return failures.isEmpty ? ExitCode.success : ExitCode.partialBatch
 }
@@ -687,7 +721,7 @@ private func runClear(_ args: [String], json: Bool) throws -> Int32 {
         } else {
             print("Requested removal of all delivered and pending notifications owned by sender \(options["--sender"]!).")
         }
-        for failure in failures { FileHandle.standardError.write(Data("sender \(failure.sender): \(failure.error)\n".utf8)) }
+        for failure in failures { FileHandle.standardError.write(Data("sender \(terminalSafe(failure.sender)): \(terminalSafe(failure.error))\n".utf8)) }
     }
     return failures.isEmpty ? ExitCode.success : ExitCode.partialBatch
 }
@@ -807,8 +841,8 @@ private func runStatus(json: Bool) throws -> Int32 {
         try writeJSON(entries)
     } else {
         for entry in entries {
-            print("\(entry.key)\t\(entry.displayName)\t\(entry.authorizationStatus)\talerts=\(entry.alertSetting ?? "unknown")\tstyle=\(entry.alertStyle ?? "unknown")\tnotificationCenter=\(entry.notificationCenterSetting ?? "unknown")\t\(entry.bundleIdentifier)")
-            if let error = entry.error { FileHandle.standardError.write(Data("sender \(entry.key): \(error)\n".utf8)) }
+            print("\(terminalSafe(entry.key))\t\(terminalSafe(entry.displayName))\t\(terminalSafe(entry.authorizationStatus))\talerts=\(terminalSafe(entry.alertSetting ?? "unknown"))\tstyle=\(terminalSafe(entry.alertStyle ?? "unknown"))\tnotificationCenter=\(terminalSafe(entry.notificationCenterSetting ?? "unknown"))\t\(terminalSafe(entry.bundleIdentifier))")
+            if let error = entry.error { FileHandle.standardError.write(Data("sender \(terminalSafe(entry.key)): \(terminalSafe(error))\n".utf8)) }
         }
     }
     return entries.contains(where: { $0.error != nil }) ? ExitCode.unavailable : ExitCode.success
@@ -873,6 +907,9 @@ private func run(_ rawArgs: [String]) -> Int32 {
             }
             let id = try validatedText(options["--id"] ?? "notigen.\(UUID().uuidString.lowercased())", name: "id", maxLength: 256)
             guard !id.isEmpty else { throw CLIError(ExitCode.invalidUsage, "--id must not be empty") }
+            guard !id.unicodeScalars.contains(where: hasTerminalControl) else {
+                throw CLIError(ExitCode.invalidUsage, "--id must not contain terminal or direction-changing controls")
+            }
             let thread = try validatedText(options["--thread"], name: "thread", maxLength: 256)
             let sound = options["--sound"] ?? "none"
             guard ["none", "default"].contains(sound) else {
