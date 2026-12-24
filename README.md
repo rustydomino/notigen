@@ -15,6 +15,35 @@ The CLI is `Tools/notigen/build/notigen`. The build creates three independent
 synthetic sender apps: NotiGen Default, NotiGen Mail, and NotiGen Chat, each
 with a distinct app icon.
 
+Create a movable local testing package:
+
+```sh
+sh Tools/notigen/package.sh
+```
+
+This writes `Tools/notigen/build/NotiGen-0.1.0-macos.zip`, containing one
+`NotiGen.app` bundle. The CLI is inside `Contents/MacOS`; the three separate
+sender apps are nested in `Contents/Helpers`. Finder presents the whole bundle
+as one item. It is ad-hoc signed for local testing. Installing it for your own
+account can be done without administrator permissions:
+
+```sh
+mkdir -p "$HOME/Applications" "$HOME/.local/bin"
+ditto "/path/to/NotiGen.app" "$HOME/Applications/NotiGen.app"
+ln -sfn "$HOME/Applications/NotiGen.app/Contents/MacOS/notigen" \
+  "$HOME/.local/bin/notigen"
+```
+
+Add `$HOME/.local/bin` to your `PATH` if it is not already there. Then run
+`notigen status` or `notigen --help`. Moving or removing `NotiGen.app` moves or
+removes the CLI and all three sender apps together.
+
+The intended public distribution is source code, so people can build NotiGen
+themselves without the project maintaining a paid Apple Developer account.
+This ZIP is for local testing. If prebuilt binaries are ever offered, they would
+need a separate signing and Gatekeeper plan; that is not required for publishing
+the source.
+
 Check sender identities and authorization:
 
 ```sh

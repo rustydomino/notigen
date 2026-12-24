@@ -349,3 +349,20 @@ The operator later found that NotiGen Mail notifications had been muted, which
 explained why accepted notifications appeared in Notification Center without
 desktop alerts. The `status` output showed enabled alert and Notification Center
 settings for Mail but does not currently expose that mute state.
+
+### M6 preliminary folder-package smoke test (superseded)
+
+The operator built and extracted `NotiGen-0.1.0-macos.zip`, ran `--version` and
+`status` from the extracted package, then sent a notification using the packaged
+Mail sender. All three senders reported authorized, and the operator confirmed
+that the test notification appeared as a desktop banner. The folder package was
+then replaced with the `NotiGen.app` layout. The app-bundle package requires a
+fresh manual smoke test; the broader M6 manual checkpoint remains open.
+
+### M6 app-bundle smoke test
+
+PASS. The operator built and extracted the app-bundle ZIP, confirmed the CLI
+version and sender status, and sent a test notification through the packaged
+NotiGen Mail helper. The operator confirmed that a desktop banner appeared.
+The broader M6 manual checkpoint (20-item batch, multi-sender run, scenario
+replay, scoped cleanup, and ShutUpMac regression checks) remains open.

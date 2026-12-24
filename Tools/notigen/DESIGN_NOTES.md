@@ -88,4 +88,18 @@ unique ID that can be compared with the full ID printed by the probe.
   the machine has no valid code-signing identity. Stable permissions across
   rebuilds and release signing remain open packaging concerns.
 
+## M6 local package
+
+- `package.sh` builds a relocatable ZIP containing one `NotiGen.app` bundle.
+  The CLI is in `Contents/MacOS`; the three sender app bundles are in
+  `Contents/Helpers`. `notigen` resolves symlinks before looking for those
+  bundles, so a user-level command symlink works.
+- Sender app bundles carry version `0.1.0` and build `1`, matching the current
+  CLI version. The package remains ad-hoc signed for local testing.
+- `security find-identity -v -p codesigning` reports zero valid identities on
+  this Mac. The intended public distribution is source code plus build
+  instructions, so a Developer ID account is not a release prerequisite. If
+  prebuilt binaries are offered later, Developer ID signing, notarization, and
+  Gatekeeper validation would need separate planning.
+
 The detailed M1 and M2 operator record is in `Tools/notigen/MANUAL_TESTING.md`.

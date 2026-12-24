@@ -25,6 +25,8 @@ for sender in default mail chat; do
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier dev.notigen.sender.$sender" "$app/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleName $display" "$app/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $display" "$app/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c 'Add :CFBundleShortVersionString string 0.1.0' "$app/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c 'Add :CFBundleVersion string 1' "$app/Contents/Info.plist"
   codesign --force --deep --sign - "$app"
 done
 printf 'Built CLI: %s\n' "$build_dir/notigen"

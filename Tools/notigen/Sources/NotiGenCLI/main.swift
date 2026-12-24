@@ -298,12 +298,22 @@ private func emitResponse(_ response: WorkerResponse, json: Bool) {
 
 private func workerAppURL(sender key: String) throws -> URL {
     let sender = try SenderRegistry.definition(for: key)
-    let executable = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
-    let app = executable.deletingLastPathComponent().appendingPathComponent(sender.appBundleName, isDirectory: true)
-    guard FileManager.default.fileExists(atPath: app.appendingPathComponent("Contents/Info.plist").path) else {
-        throw CLIError(ExitCode.unavailable, "sender app not found at \(app.path); rebuild with Tools/notigen/build.sh")
+    let executable = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.resolvingSymlinksInPath()
+    let executableDirectory = executable.deletingLastPathComponent()
+    let candidates = [
+        executableDirectory.appendingPathComponent(sender.appBundleName, isDirectory: true),
+        executableDirectory.deletingLastPathComponent()
+            .appendingPathComponent("Helpers", isDirectory: true)
+            .appendingPathComponent(sender.appBundleName, isDirectory: true),
+        executableDirectory.appendingPathComponent(".notigen/senders", isDirectory: true)
+            .appendingPathComponent(sender.appBundleName, isDirectory: true)
+    ]
+    if let app = candidates.first(where: {
+        FileManager.default.fileExists(atPath: $0.appendingPathComponent("Contents/Info.plist").path)
+    }) {
+        return app
     }
-    return app
+    throw CLIError(ExitCode.unavailable, "sender app not found beside notigen, in Contents/Helpers, or in .notigen/senders; rebuild with Tools/notigen/build.sh")
 }
 
 private func runningSenderApps(bundleIdentifier: String, excluding processIDs: Set<pid_t>) -> [NSRunningApplication] {

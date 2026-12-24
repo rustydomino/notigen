@@ -421,7 +421,13 @@ strategy with repository conventions; avoid brittle paths and permission resets.
 For final deployment packaging, aim to expose a single `notigen` command to the
 user while nesting the three sender app bundles inside the NotiGen package. Keep
 their separate bundle identifiers so macOS continues to treat them as distinct
-notification senders.
+notification senders. The first package format is a relocatable ZIP for local
+testing, containing one `NotiGen.app` bundle with the CLI in `Contents/MacOS`
+and sender bundles in `Contents/Helpers`.
+The intended public distribution is source code with build instructions; a
+paid Developer ID account and notarization are not required for that path. If
+prebuilt binaries are considered later, signing and Gatekeeper validation need
+a separate release decision.
 
 **Automated checks:** Clean builds, CLI/unit tests, packaging paths,
 reproducible bundle IDs, help text, example scenarios, and repository's existing
