@@ -353,6 +353,79 @@ private func timestampUTC() -> String {
     return formatter.string(from: Date())
 }
 
+private final class ManifestOutputReservation {
+    let url: URL
+    private let device: dev_t
+    private let inode: ino_t
+    private var published = false
+
+    init(url: URL) throws {
+        self.url = url
+        let descriptor = open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(0o600))
+        guard descriptor >= 0 else {
+            if errno == EEXIST {
+                throw CLIError(ExitCode.invalidUsage, "manifest output already exists: \(url.path)")
+            }
+            throw CLIError(ExitCode.invalidUsage, "could not reserve manifest output at \(url.path): \(String(cString: strerror(errno)))")
+        }
+        var information = stat()
+        guard fstat(descriptor, &information) == 0 else {
+            let message = String(cString: strerror(errno))
+            _ = close(descriptor)
+            throw CLIError(ExitCode.internalError, "could not inspect manifest reservation: \(message)")
+        }
+        _ = close(descriptor)
+        device = information.st_dev
+        inode = information.st_ino
+    }
+
+    func publish(_ data: Data) throws {
+        let temporaryURL = url.deletingLastPathComponent()
+            .appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
+        let descriptor = open(temporaryURL.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(0o600))
+        guard descriptor >= 0 else {
+            throw CLIError(ExitCode.internalError, "could not create temporary manifest: \(String(cString: strerror(errno)))")
+        }
+        defer {
+            _ = close(descriptor)
+            _ = unlink(temporaryURL.path)
+        }
+
+        do {
+            let handle = try FileHandle(forWritingTo: temporaryURL)
+            try handle.write(contentsOf: data)
+            try handle.synchronize()
+            try handle.close()
+        } catch {
+            throw CLIError(ExitCode.internalError, "could not write temporary manifest: \(error.localizedDescription)")
+        }
+
+        guard reservationIsStillAtDestination() else {
+            throw CLIError(ExitCode.internalError, "manifest reservation changed during the batch; refusing to replace \(url.path)")
+        }
+        guard unlink(url.path) == 0 else {
+            throw CLIError(ExitCode.internalError, "could not release manifest reservation: \(String(cString: strerror(errno)))")
+        }
+        guard link(temporaryURL.path, url.path) == 0 else {
+            throw CLIError(ExitCode.internalError, "could not publish manifest without replacing an existing file: \(String(cString: strerror(errno)))")
+        }
+        published = true
+    }
+
+    func removeReservationIfOwned() {
+        guard !published, reservationIsStillAtDestination() else { return }
+        _ = unlink(url.path)
+    }
+
+    deinit { removeReservationIfOwned() }
+
+    private func reservationIsStillAtDestination() -> Bool {
+        var information = stat()
+        guard lstat(url.path, &information) == 0 else { return false }
+        return information.st_dev == device && information.st_ino == inode
+    }
+}
+
 private func batchOutputURL(path: String?, runID: String) throws -> URL {
     let requestedPath = path ?? "notigen-run-\(runID).json"
     let currentDirectory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
@@ -378,6 +451,8 @@ private func encodeManifest(_ manifest: BatchManifest) throws -> Data {
 
 private func executeBatch(plan: BatchPlan, outputPath: String?, json: Bool) throws -> Int32 {
     let outputURL = try batchOutputURL(path: outputPath, runID: plan.runID)
+    let outputReservation = try ManifestOutputReservation(url: outputURL)
+    defer { outputReservation.removeReservationIfOwned() }
     let manifest = BatchExecutor.execute(
         plan: plan,
         utcNow: timestampUTC,
@@ -406,7 +481,7 @@ private func executeBatch(plan: BatchPlan, outputPath: String?, json: Bool) thro
 
     let manifestData = try encodeManifest(manifest)
     do {
-        try manifestData.write(to: outputURL, options: .atomic)
+        try outputReservation.publish(manifestData)
     } catch {
         if json {
             FileHandle.standardOutput.write(manifestData)

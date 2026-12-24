@@ -138,6 +138,11 @@ Each run writes `notigen-run-<run-id>.json` in the current directory. Use the
 manifest to compare request IDs, thread IDs, actual API submission timestamps,
 accepted counts, and itemized errors. It does not report visible banner counts.
 The `--output PATH` option selects a different, not-yet-existing file path.
+NotiGen reserves that path before sending the first notification, so an existing
+path is rejected before the batch starts. The reserved path is replaced with the
+completed manifest when the batch finishes. If another process removes the
+reservation and creates a file there during the run, NotiGen leaves that file
+untouched and reports that it could not publish the manifest.
 
 Sender operations time out after 60 seconds. Sends get 120 seconds so a user
 can respond to a first-run macOS permission prompt. Press Control-C to interrupt

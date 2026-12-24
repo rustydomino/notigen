@@ -47,6 +47,8 @@ templates. `list` sanitizes stored notification text before displaying it.
 Batch runs write a JSON manifest named `notigen-run-<run-id>.json` in the
 current directory. Use `--output PATH` to choose another new path. Counts over
 100 need `--force`; the hard limit is 1000.
+NotiGen reserves the output path before sending notifications and refuses to
+replace a path created by another process while the batch is running.
 
 `run` reads strict schema-versioned JSON. Scenario templates support `{index}`,
 `{index:03}`, `{count}`, `{count:03}`, `{run_id}`, and `{sender}`. A saved
