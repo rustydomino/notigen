@@ -97,7 +97,8 @@ private func usage() -> String {
     SENDER is one of fakeapp, fakemail, or fakechat. These are NotiGen test apps,
     not real desktop, mail, or chat apps.
     Status is read-only. A sender's first send requests notification permission
-    if macOS reports that authorization has not yet been determined.
+    if macOS reports that authorization has not yet been determined. Status exits
+    with code 4 if a sender cannot be queried; denied permission is reported normally.
     """
 }
 
@@ -651,7 +652,7 @@ private func runStatus(json: Bool) throws -> Int32 {
             if let error = entry.error { FileHandle.standardError.write(Data("sender \(entry.key): \(error)\n".utf8)) }
         }
     }
-    return ExitCode.success
+    return entries.contains(where: { $0.error != nil }) ? ExitCode.unavailable : ExitCode.success
 }
 
 private func run(_ rawArgs: [String]) -> Int32 {

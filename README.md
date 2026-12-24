@@ -87,7 +87,8 @@ that the three custom sender icons display distinctly in Notification Center.
 and Notification Center setting without requesting permission. On a sender's
 first `send`, NotiGen requests permission if macOS reports `notDetermined`; if
 authorization was previously denied, enable that sender in System Settings >
-Notifications.
+Notifications. `status` exits with code 4 if it cannot query any sender; a
+reported `denied` permission state still exits successfully.
 
 Development instructions are in [AGENTS.md](AGENTS.md).
 

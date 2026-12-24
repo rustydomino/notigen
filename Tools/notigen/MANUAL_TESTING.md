@@ -30,7 +30,9 @@ Mail, and NotiGen Chat).
 `status` is read-only. It reports the authorization state and the values
 UserNotifications exposes for alert permission, alert style, and Notification
 Center delivery. Compare those fields across senders when their System Settings
-appear identical but their presentation differs.
+appear identical but their presentation differs. It exits with code 4 when one
+or more sender apps cannot be queried; a sender with denied notification
+permission is still a successful status query.
 
 Send a notification with Unicode and a custom request ID:
 
